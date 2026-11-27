@@ -32,8 +32,6 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 
 import android.content.Context;
-import android.media.AudioManager;
-import android.media.ToneGenerator;
 import android.os.PowerManager;
 
 /**
@@ -175,28 +173,23 @@ public class AntenaHttpPlugin extends Plugin {
         Thread lector = new Thread(() -> {
             while (sesionPitido.get() == sesion && System.currentTimeMillis() - inicio < MAXIMO_PITIDO_MS) {
                 leerSenal(url, cookie);
-                dormir(1000);
+                dormir(500);
             }
         });
         Thread pitador = new Thread(() -> {
-            ToneGenerator tono = new ToneGenerator(AudioManager.STREAM_MUSIC, 100);
-            try {
-                while (sesionPitido.get() == sesion && System.currentTimeMillis() - inicio < MAXIMO_PITIDO_MS) {
-                    if (!enlazadaActual) {
-                        tono.startTone(ToneGenerator.TONE_PROP_NACK, 400);
-                        dormir(2500);
-                        continue;
-                    }
-                    int s = senalActual;
-                    // Más señal = más agudo y más seguido (como un detector).
-                    int tipo = s >= -60 ? ToneGenerator.TONE_DTMF_D : s >= -68 ? ToneGenerator.TONE_DTMF_9
-                        : s >= -75 ? ToneGenerator.TONE_DTMF_5 : ToneGenerator.TONE_DTMF_1;
-                    long pausa = s >= -60 ? 150 : s >= -65 ? 300 : s >= -70 ? 550 : s >= -75 ? 850 : 1300;
-                    tono.startTone(tipo, 90);
-                    dormir(90 + pausa);
+            while (sesionPitido.get() == sesion && System.currentTimeMillis() - inicio < MAXIMO_PITIDO_MS) {
+                if (!enlazadaActual) {
+                    // Sin enlace: tono grave y largo, despacio.
+                    tono(220, 400);
+                    dormir(2200);
+                    continue;
                 }
-            } finally {
-                tono.release();
+                // Continuo: cada dBm cambia el tono y la velocidad (como un detector).
+                double f = Math.max(0, Math.min(1, (senalActual + 90) / 45.0));   // -90 dBm = 0, -45 dBm = 1
+                int hz = (int) (300 + f * 1700);
+                long pausa = (long) (1400 - f * 1320);
+                tono(hz, 70);
+                dormir(70 + pausa);
             }
         });
         lector.start();
@@ -249,6 +242,36 @@ public class AntenaHttpPlugin extends Plugin {
             enlazadaActual = false;
         } finally {
             if (conexion != null) conexion.disconnect();
+        }
+    }
+
+    /** Un pitido senoidal de la frecuencia exacta (ToneGenerator solo tiene tonos fijos). */
+    private static void tono(int hz, int ms) {
+        int muestras = 44100 * ms / 1000;
+        short[] buffer = new short[muestras];
+        for (int i = 0; i < muestras; i++) {
+            double envolvente = Math.min(1.0, Math.min(i, muestras - i) / 300.0);   // sin chasquidos
+            buffer[i] = (short) (Math.sin(2 * Math.PI * hz * i / 44100.0) * 30000 * envolvente);
+        }
+        android.media.AudioTrack pista = null;
+        try {
+            pista = new android.media.AudioTrack.Builder()
+                .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                .setAudioFormat(new android.media.AudioFormat.Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(44100)
+                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(muestras * 2)
+                .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                .build();
+            pista.write(buffer, 0, muestras);
+            pista.play();
+            dormir(ms);
+        } catch (Exception ignorado) {
+            // Sin audio disponible: se sigue intentando en el siguiente pitido.
+        } finally {
+            if (pista != null) pista.release();
         }
     }
 

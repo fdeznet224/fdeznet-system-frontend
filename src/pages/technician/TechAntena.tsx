@@ -259,6 +259,22 @@ export default function TechAntena() {
         setError(null);
     };
 
+    const cambiarPotencia = async (dbm: number) => {
+        if (!antena.current) return;
+        aplicando.current = true;
+        setOcupado(`Cambiando la potencia a ${dbm} dBm… la antena se reconecta`);
+        setError(null);
+        try {
+            await antena.current.cambiarPotencia(dbm);
+            setEstado(await antena.current.estado());
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'No se pudo cambiar la potencia');
+        } finally {
+            aplicando.current = false;
+            setOcupado(null);
+        }
+    };
+
     const conectar = async () => {
         if (!antena.current || !elegido) return;
         aplicando.current = true;
@@ -513,7 +529,7 @@ export default function TechAntena() {
 
             {paso === 'alinear' && estado && <Alineacion estado={estado} sinRespuesta={sinRespuesta}
                 onCambiar={irARed} onTerminar={terminarAlineacion} ocupado={Boolean(ocupado)} textoSiguiente="Siguiente: probar"
-                pitido={pitido} onPitido={() => void cambiarPitido()} />}
+                pitido={pitido} onPitido={() => void cambiarPitido()} onPotencia={(dbm) => void cambiarPotencia(dbm)} />}
 
             {paso === 'probar' && (
                 <div className={`${TARJETA} flex flex-col gap-3 p-4`} data-testid="probar">
@@ -610,10 +626,13 @@ export default function TechAntena() {
     );
 }
 
-function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, pitido, onPitido, textoSiguiente }: {
+function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, pitido, onPitido, textoSiguiente, onPotencia }: {
     estado: EstadoAntena; sinRespuesta: boolean; onCambiar: () => void; onTerminar: () => void; ocupado: boolean;
-    pitido: boolean; onPitido: () => void; textoSiguiente: string;
+    pitido: boolean; onPitido: () => void; textoSiguiente: string; onPotencia: (dbm: number) => void;
 }) {
+    const [potencia, setPotencia] = useState<number | null>(null);
+    const actual = estado.potencia ?? null;
+    const elegida = potencia ?? actual ?? 5;
     const estimada = capacidadEstimada(estado);
     const enlazada = Boolean(estado.enlazada);
     const v = veredictoInstalacion(estado);
@@ -671,6 +690,17 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
                 </div>
             </div>
             <p className="text-center text-[11px] text-slate-500">La capacidad es un cálculo con el enlace; la prueba real de velocidad va después de configurar.</p>
+
+            <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
+                <span className="flex-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Potencia {actual !== null ? `(ahora ${actual} dBm)` : ''}
+                </span>
+                <button type="button" onClick={() => setPotencia(Math.max(1, elegida - 1))} disabled={ocupado} className={`${BOTON_SECUNDARIO} h-9 w-9 px-0`} aria-label="Bajar potencia">−</button>
+                <span className="w-14 text-center text-sm font-bold tabular-nums">{elegida} dBm</span>
+                <button type="button" onClick={() => setPotencia(Math.min(28, elegida + 1))} disabled={ocupado} className={`${BOTON_SECUNDARIO} h-9 w-9 px-0`} aria-label="Subir potencia">+</button>
+                <button type="button" onClick={() => { onPotencia(elegida); setPotencia(null); }} disabled={ocupado || elegida === actual}
+                    className="h-9 rounded-lg bg-blue-600 px-3 text-xs font-bold text-white disabled:opacity-40">Aplicar</button>
+            </div>
 
             <button type="button" onClick={onPitido}
                 className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition ${pitido

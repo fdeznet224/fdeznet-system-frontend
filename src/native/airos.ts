@@ -78,6 +78,8 @@ export interface EstadoAntena {
     apMac?: string;
     /** MAC del radio (ath0): la que ve el MikroTik en el PPPoE. */
     mac?: string;
+    /** Potencia de transmisión actual (dBm). */
+    potencia?: number | null;
     enlazada: boolean;
 }
 
@@ -221,6 +223,7 @@ export class Antena {
             distanciaM: numero(wifi.distance),
             apMac: texto(wifi.apmac),
             mac: (datos.interfaces || []).find((i) => i.ifname === 'ath0')?.hwaddr,
+            potencia: numero(wifi.txpower),
             enlazada: Boolean(wifi.apmac) && wifi.apmac !== '00:00:00:00:00:00',
         };
     }
@@ -307,6 +310,11 @@ export class Antena {
             await esperar(3000);
         }
         throw new Error('La antena no volvió después de aplicar la configuración');
+    }
+
+    /** Cambia la potencia de transmisión (la antena se reconecta ~20 s). */
+    async cambiarPotencia(dbm: number): Promise<void> {
+        await this.aplicarCambios({ 'radio.1.txpower': String(Math.round(dbm)) });
     }
 
     /**
