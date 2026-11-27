@@ -6,14 +6,22 @@ import {
 import {
     Antena, CLAVE_DE_FABRICA, IP_DE_FABRICA, USUARIO_DE_FABRICA, buscarAntena, calidadSenal, esAppNativa,
     capacidadEstimada, detenerPitido, guardarSectoresDelSistema, infoDeSector, iniciarPitido, sectoresGuardados,
-    SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EstadoAntena, type InfoSector, type PlantillaAntena, type Sector,
+    SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EstadoAntena, type InfoSector, type PlantillaAntena,
+    type PlantillaInstalacion, type Sector,
 } from '@/native/airos';
 import client from '@/api/axios';
 import { BOTON_EXITO, BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA_CAMPO, PILDORA, TARJETA } from '@/components/ui/estilo';
 
-type Paso = 1 | 2 | 3 | 4 | 5;
-const PASOS: Record<Paso, string> = { 1: 'Conectar', 2: 'Red WiFi', 3: 'Alinear', 4: 'Configurar', 5: 'Terminar' };
+type Paso = 'conectar' | 'red' | 'alinear' | 'probar' | 'lista' | 'configurar' | 'terminada';
+const PASOS_INSTALACION: Array<[Paso, string]> = [['conectar', 'Conectar'], ['red', 'Red WiFi'], ['alinear', 'Alinear'], ['probar', 'Probar'], ['lista', 'Lista']];
+const PASOS_CLIENTE: Array<[Paso, string]> = [['conectar', 'Conectar'], ['configurar', 'Cliente'], ['terminada', 'Terminar']];
+const LECTURA_MS = 1500;
+const IP_INSTALADA = '192.168.20.1';
 const claveOrden = (orden: string) => `antena-orden:${orden}`;
+const claveGuardada = (ssid: string) => localStorage.getItem(`clave-sector:${ssid}`) || '';
+/** La antena que ya se probó con el PPPoE de instalación (para darla al cliente al activarlo). */
+export const CLAVE_ANTENA_INSTALADA = 'antena-instalada';
+const CLAVE_PLANTILLA_INSTALACION = 'antena-plantilla-instalacion';
 
 interface DatosOrden {
     nombre: string;
@@ -28,24 +36,47 @@ interface EstadoConexion {
     antena: { responde?: boolean | null } | null;
     ip_antena: string | null;
 }
-const LECTURA_MS = 1500;
-const claveGuardada = (ssid: string) => localStorage.getItem(`clave-sector:${ssid}`) || '';
-/** Lo que deja el asistente para la activación del cliente. */
-export const CLAVE_ANTENA_INSTALADA = 'antena-instalada';
+
+export interface AntenaInstalada {
+    mac?: string;
+    modelo?: string;
+    ssid?: string;
+    frecuencia?: string;
+    senal?: number | null;
+    ccq?: number | null;
+    capacidad?: number | null;
+    distanciaM?: number | null;
+    calidad?: string;
+    en: string;
+}
+
+function leerJson<T>(clave: string): T | null {
+    try {
+        return JSON.parse(localStorage.getItem(clave) || 'null') as T | null;
+    } catch {
+        return null;
+    }
+}
 
 /**
- * Asistente de antena por pasos (como tutorial para el técnico):
- * 1 encontrar la antena y entrar, 2 elegir el sector y su clave, 3 alinear con
- * los datos en vivo y un veredicto en palabras, 4 terminar y volver a la
- * activación. Todo es local entre el celular y la antena: funciona sin internet.
+ * Asistente de antena, como la ONU de fibra: primero se instala y se prueba con
+ * el PPPoE de instalación (Conectar → Red WiFi → Alinear → Probar), luego se
+ * activa la orden y la antena recibe los datos del cliente (Conectar →
+ * Cliente → Terminar). Lo local (antena ↔ celular) funciona sin internet.
  */
 export default function TechAntena() {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const ordenId = params.get('orden');
+    const [instalada, setInstalada] = useState<AntenaInstalada | null>(() => leerJson<AntenaInstalada>(CLAVE_ANTENA_INSTALADA));
+    const [instalacion, setInstalacion] = useState<PlantillaInstalacion | null>(() => leerJson<PlantillaInstalacion>(CLAVE_PLANTILLA_INSTALACION));
+    const [orden, setOrden] = useState<DatosOrden | null>(() => (ordenId ? leerJson<DatosOrden>(claveOrden(ordenId)) : null));
+    const [ordenError, setOrdenError] = useState<string | null>(null);
+    // Orden ya activada y antena ya probada: toca ponerle los datos del cliente.
+    const etapa: 'instalacion' | 'cliente' = ordenId && orden && instalada ? 'cliente' : 'instalacion';
     const [conocidos, setConocidos] = useState<InfoSector[]>(() => sectoresGuardados());
     const [pitido, setPitido] = useState(false);
-    const [paso, setPaso] = useState<Paso>(1);
+    const [paso, setPaso] = useState<Paso>('conectar');
     const [ip, setIp] = useState(IP_DE_FABRICA);
     const [usuario, setUsuario] = useState(USUARIO_DE_FABRICA);
     const [clave, setClave] = useState(CLAVE_DE_FABRICA);
@@ -58,64 +89,71 @@ export default function TechAntena() {
     const [elegido, setElegido] = useState<Sector | null>(null);
     const [claveWifi, setClaveWifi] = useState('');
     const [verClave, setVerClave] = useState(false);
-    const antena = useRef<Antena | null>(null);
-    const aplicando = useRef(false);
-    const [orden, setOrden] = useState<DatosOrden | null>(() => {
-        try {
-            return ordenId ? JSON.parse(localStorage.getItem(claveOrden(ordenId)) || 'null') : null;
-        } catch {
-            return null;
-        }
-    });
-    const [ordenError, setOrdenError] = useState<string | null>(null);
     const [medicion, setMedicion] = useState<EstadoAntena | null>(null);
-    const [configurada, setConfigurada] = useState(false);
+    const [aplicada, setAplicada] = useState(false);
+    const [sesionInstalacion, setSesionInstalacion] = useState<{ router?: string; ip?: string } | null>(null);
     const [conexion, setConexion] = useState<EstadoConexion | null>(null);
     const [registro, setRegistro] = useState<string | null>(null);
+    const antena = useRef<Antena | null>(null);
+    const aplicando = useRef(false);
 
-    // Con internet se trae (y se guarda) la configuración del cliente de la orden.
+    // Con internet (antes de llegar al cliente) se traen y guardan: la plantilla
+    // de instalación, los datos del cliente de la orden y los clientes por sector.
+    useEffect(() => {
+        client.get<PlantillaInstalacion>('/red-inalambrica/antena/instalacion')
+            .then(({ data }) => { localStorage.setItem(CLAVE_PLANTILLA_INSTALACION, JSON.stringify(data)); setInstalacion(data); })
+            .catch(() => undefined);
+        client.get('/red-inalambrica/arbol').then(({ data }) => setConocidos(guardarSectoresDelSistema(data))).catch(() => undefined);
+    }, []);
     useEffect(() => {
         if (!ordenId) return;
         client.get<DatosOrden>(`/ordenes/${ordenId}/antena`)
-            .then(({ data }) => {
-                localStorage.setItem(claveOrden(ordenId), JSON.stringify(data));
-                setOrden(data);
-                setOrdenError(null);
-            })
+            .then(({ data }) => { localStorage.setItem(claveOrden(ordenId), JSON.stringify(data)); setOrden(data); setOrdenError(null); })
             .catch((e) => {
                 const detalle = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
                 if (detalle) setOrdenError(detalle);
             });
     }, [ordenId]);
 
-    // Configurada la antena: se espera a que el sistema vea su PPPoE (llega cuando hay internet).
+    // Probar: el sistema busca la sesión del PPPoE de instalación con la MAC de esta antena.
     useEffect(() => {
-        if (paso !== 4 || !configurada || !ordenId) return;
+        const mac = medicion?.mac;
+        if (paso !== 'probar' || !aplicada || !mac) return;
+        let vivo = true;
+        const revisar = async () => {
+            try {
+                const { data } = await client.get<{ conectado: boolean; sesion: { router?: string; ip?: string } | null }>(
+                    '/red-inalambrica/antena/instalacion/estado', { params: { mac } });
+                if (vivo && data.conectado) setSesionInstalacion(data.sesion || {});
+            } catch {
+                /* sin internet todavía */
+            }
+        };
+        void revisar();
+        const id = window.setInterval(() => void revisar(), 5000);
+        return () => { vivo = false; window.clearInterval(id); };
+    }, [paso, aplicada, medicion]);
+
+    // Cliente: se espera su PPPoE y que la antena responda en su IP de administración.
+    useEffect(() => {
+        if (paso !== 'configurar' || !aplicada || !ordenId) return;
         let vivo = true;
         const revisar = async () => {
             try {
                 const { data } = await client.get<EstadoConexion>(`/ordenes/${ordenId}/antena/estado`);
                 if (vivo) setConexion(data);
             } catch {
-                /* sin internet todavía: se reintenta */
+                /* sin internet todavía */
             }
         };
         void revisar();
         const id = window.setInterval(() => void revisar(), 6000);
         return () => { vivo = false; window.clearInterval(id); };
-    }, [paso, configurada, ordenId]);
-
-    // Con internet (antes de llegar al WiFi del cliente) se actualizan los
-    // clientes por sector; sin internet se usa lo guardado.
-    useEffect(() => {
-        client.get('/red-inalambrica/arbol')
-            .then(({ data }) => setConocidos(guardarSectoresDelSistema(data)))
-            .catch(() => undefined);
-    }, []);
+    }, [paso, aplicada, ordenId]);
 
     // El pitido se apaga al salir de Alinear o de la pantalla.
     useEffect(() => {
-        if (paso !== 3 && pitido) {
+        if (paso !== 'alinear' && pitido) {
             void detenerPitido();
             setPitido(false);
         }
@@ -146,8 +184,8 @@ export default function TechAntena() {
         }
     }, []);
 
-    const irAPaso2 = useCallback(() => {
-        setPaso(2);
+    const irARed = useCallback(() => {
+        setPaso('red');
         setElegido(null);
         setSectores(null);
         void escanear();
@@ -162,8 +200,10 @@ export default function TechAntena() {
             const actual = await antena.current.estado();
             setEstado(actual);
             setOcupado(null);
-            if (actual.enlazada) setPaso(3);
-            else irAPaso2();
+            setAplicada(false);
+            if (etapa === 'cliente') setPaso('configurar');
+            else if (actual.enlazada) setPaso('alinear');
+            else irARed();
             return true;
         } catch (e) {
             setOcupado(null);
@@ -175,21 +215,28 @@ export default function TechAntena() {
     const buscar = async () => {
         setOcupado('Buscando la antena…');
         setError(null);
-        const encontrada = await buscarAntena(ip.trim()).catch(() => null);
+        // La de fábrica responde en 192.168.1.20; la ya probada, en la LAN del módem (192.168.20.1).
+        const opciones = etapa === 'cliente' ? [IP_INSTALADA, ip.trim()] : [ip.trim(), IP_INSTALADA];
+        let encontrada: Antena | null = null;
+        for (const candidata of [...new Set(opciones)]) {
+            encontrada = await buscarAntena(candidata).catch(() => null);
+            if (encontrada) break;
+        }
         if (!encontrada) {
             setOcupado(null);
-            setError(`No encontré la antena en ${ip}. Revisa que el celular esté en el WiFi del módem y la antena en un puerto LAN.`);
+            setError(etapa === 'cliente'
+                ? `No encontré la antena en ${IP_INSTALADA}. Revisa que su cable esté en el WAN del módem y el celular en el WiFi del módem.`
+                : `No encontré la antena. Revisa que el celular esté en el WiFi del módem y la antena conectada al módem.`);
             return;
         }
         antena.current = encontrada;
-        // Primero con la clave de fábrica; si no entra, se piden usuario y clave.
         if (!(await entrar(USUARIO_DE_FABRICA, CLAVE_DE_FABRICA))) {
             setError(null);
             setPedirClave(true);
         }
     };
 
-    // Lectura continua en el paso de alinear: los datos se ven en vivo.
+    // Lectura continua en Alinear: los datos se ven en vivo.
     const leer = useCallback(async () => {
         if (!antena.current || aplicando.current) return;
         try {
@@ -199,9 +246,8 @@ export default function TechAntena() {
             setSinRespuesta(true);
         }
     }, []);
-
     useEffect(() => {
-        if (paso !== 3) return;
+        if (paso !== 'alinear') return;
         const id = window.setInterval(() => void leer(), LECTURA_MS);
         return () => window.clearInterval(id);
     }, [paso, leer]);
@@ -219,7 +265,7 @@ export default function TechAntena() {
         setOcupado(`Conectando a ${elegido.ssid}… tarda unos 30 segundos`);
         setError(null);
         try {
-            await antena.current.conectarSector(elegido, claveWifi.trim());
+            await antena.current.conectarSector(elegido, claveWifi.trim(), { pais: instalacion?.pais, potencia: instalacion?.potencia });
             let ultimo: EstadoAntena | null = null;
             for (let i = 0; i < 30; i += 1) {
                 ultimo = await antena.current.estado().catch(() => null);
@@ -228,10 +274,8 @@ export default function TechAntena() {
             }
             if (ultimo) setEstado(ultimo);
             if (ultimo?.enlazada) {
-                if (elegido.seguridad !== 'none' && claveWifi.trim()) {
-                    localStorage.setItem(`clave-sector:${elegido.ssid}`, claveWifi.trim());
-                }
-                setPaso(3);
+                if (elegido.seguridad !== 'none' && claveWifi.trim()) localStorage.setItem(`clave-sector:${elegido.ssid}`, claveWifi.trim());
+                setPaso('alinear');
             } else {
                 setError(`No se conectó a ${elegido.ssid}. Revisa la clave WiFi (toca el ojo para verla) o apunta mejor la antena.`);
             }
@@ -243,30 +287,52 @@ export default function TechAntena() {
         }
     };
 
-    /** De Alinear al siguiente paso: se guarda la medición (después de configurar ya no se lee aquí). */
+    /** De Alinear a Probar: se guarda la medición (después de aplicar ya no se lee igual aquí). */
     const terminarAlineacion = () => {
         if (!estado) return;
-        const veredicto = veredictoInstalacion(estado);
-        if (veredicto.nivel === 'mala' && !window.confirm('La instalación quedó mala. ¿Seguir de todos modos?')) return;
-        const estimada = capacidadEstimada(estado);
+        if (veredictoInstalacion(estado).nivel === 'mala' && !window.confirm('La instalación quedó mala. ¿Seguir de todos modos?')) return;
         setMedicion(estado);
-        sessionStorage.setItem(CLAVE_ANTENA_INSTALADA, JSON.stringify({
-            orden: ordenId, ssid: estado.ssid, apMac: estado.apMac, modelo: estado.modelo, senal: estado.senal,
-            ccq: estado.ccq, capacidad: estado.capacidadAirmax, distanciaM: estado.distanciaM,
-            bajadaEstimada: estimada?.bajada, subidaEstimada: estimada?.subida, calidad: veredicto.texto,
-            en: new Date().toISOString(),
-        }));
-        setPaso(ordenId ? 4 : 5);
+        setAplicada(false);
+        setSesionInstalacion(null);
+        setPaso('probar');
     };
 
-    const configurar = async () => {
+    const aplicarInstalacion = async () => {
+        if (!antena.current || !instalacion) return;
+        aplicando.current = true;
+        setOcupado('Aplicando la configuración de instalación…');
+        setError(null);
+        try {
+            await antena.current.aplicarPlantilla(instalacion);
+            setAplicada(true);
+        } catch (e) {
+            setError(e instanceof Error ? e.message : 'No se pudo configurar la antena');
+        } finally {
+            aplicando.current = false;
+            setOcupado(null);
+        }
+    };
+
+    const guardarInstalada = () => {
+        const m = medicion || estado;
+        if (!m) return;
+        const datos: AntenaInstalada = {
+            mac: m.mac, modelo: m.modelo, ssid: m.ssid, frecuencia: m.frecuencia, senal: m.senal, ccq: m.ccq,
+            capacidad: m.capacidadAirmax, distanciaM: m.distanciaM, calidad: veredictoInstalacion(m).texto, en: new Date().toISOString(),
+        };
+        localStorage.setItem(CLAVE_ANTENA_INSTALADA, JSON.stringify(datos));
+        setInstalada(datos);
+        setPaso('lista');
+    };
+
+    const aplicarCliente = async () => {
         if (!antena.current || !orden) return;
         aplicando.current = true;
-        setOcupado(`Configurando la antena de ${orden.nombre}…`);
+        setOcupado(`Poniendo los datos de ${orden.nombre} en la antena…`);
         setError(null);
         try {
             await antena.current.aplicarPlantilla(orden.plantilla);
-            setConfigurada(true);
+            setAplicada(true);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'No se pudo configurar la antena');
         } finally {
@@ -276,22 +342,28 @@ export default function TechAntena() {
     };
 
     const terminar = async () => {
-        const m = medicion || estado;
-        if (ordenId && m) {
+        if (ordenId && instalada) {
             try {
                 const { data } = await client.post<{ resumen: string }>(`/ordenes/${ordenId}/antena`, {
-                    ssid: m.ssid || 'desconocido', frecuencia: m.frecuencia, senal: m.senal, ccq: m.ccq,
-                    distancia_m: m.distanciaM, modelo: m.modelo, calidad: veredictoInstalacion(m).texto, configurada,
+                    ssid: instalada.ssid || 'desconocido', frecuencia: instalada.frecuencia, senal: instalada.senal,
+                    ccq: instalada.ccq, distancia_m: instalada.distanciaM, modelo: instalada.modelo,
+                    calidad: instalada.calidad, configurada: aplicada,
                 });
                 setRegistro(data.resumen);
             } catch {
-                setRegistro(null);
                 setError('No se pudo guardar en el sistema (¿sin internet?). Toca Terminar otra vez cuando haya señal.');
                 return;
             }
         }
         localStorage.removeItem(claveOrden(ordenId || ''));
-        setPaso(5);
+        localStorage.removeItem(CLAVE_ANTENA_INSTALADA);
+        setPaso('terminada');
+    };
+
+    const instalarOtra = () => {
+        localStorage.removeItem(CLAVE_ANTENA_INSTALADA);
+        setInstalada(null);
+        setPaso('conectar');
     };
 
     if (!esAppNativa()) {
@@ -304,22 +376,24 @@ export default function TechAntena() {
         );
     }
 
+    const pasos = etapa === 'cliente' ? PASOS_CLIENTE : PASOS_INSTALACION;
+    const indice = pasos.findIndex(([id]) => id === paso);
+
     return (
         <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
             <div className="flex items-center gap-2">
                 <button type="button" onClick={() => navigate(-1)} className="p-2" aria-label="Atrás"><ArrowLeftIcon className="h-5 w-5" /></button>
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white">Instalar antena</h1>
+                <h1 className="text-lg font-bold text-slate-900 dark:text-white">{etapa === 'cliente' ? 'Antena del cliente' : 'Instalar antena'}</h1>
             </div>
 
-            {/* Pasos del tutorial */}
-            <ol className="grid grid-cols-5 gap-1">
-                {([1, 2, 3, 4, 5] as Paso[]).filter((n) => n !== 4 || ordenId).map((n) => (
-                    <li key={n} className="flex flex-col items-center gap-1">
-                        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${n < paso
-                            ? 'bg-emerald-500 text-white' : n === paso ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500 dark:bg-slate-800'}`}>
-                            {n < paso ? '✓' : n}
+            <ol className={`grid gap-1 ${pasos.length === 5 ? 'grid-cols-5' : 'grid-cols-3'}`}>
+                {pasos.map(([id, nombre], n) => (
+                    <li key={id} className="flex flex-col items-center gap-1">
+                        <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${n < indice
+                            ? 'bg-emerald-500 text-white' : n === indice ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-500 dark:bg-slate-800'}`}>
+                            {n < indice ? '✓' : n + 1}
                         </span>
-                        <span className={`text-[11px] font-semibold ${n === paso ? 'text-slate-900 dark:text-white' : 'text-slate-400'}`}>{PASOS[n]}</span>
+                        <span className={`text-[11px] font-semibold ${n === indice ? 'text-slate-900 dark:text-white' : 'text-slate-400'}`}>{nombre}</span>
                     </li>
                 ))}
             </ol>
@@ -332,25 +406,33 @@ export default function TechAntena() {
             )}
 
             {ordenId && (
-                <p className={`rounded-xl p-3 text-xs ${orden ? PILDORA.azul : PILDORA.ambar}`}>
+                <p className={`rounded-xl p-3 text-xs ${orden || etapa === 'instalacion' ? PILDORA.azul : PILDORA.ambar}`}>
                     {orden
-                        ? <>Instalación de <b>{orden.nombre}</b> · contrato {orden.contrato}</>
-                        : ordenError || 'Abre esta pantalla con internet una vez para traer los datos del cliente.'}
+                        ? <>Cliente <b>{orden.nombre}</b> · contrato {orden.contrato}</>
+                        : ordenError && etapa === 'cliente' ? ordenError : 'Primero instala y prueba la antena; luego activas la orden.'}
                 </p>
             )}
 
-            {paso === 1 && (
+            {paso === 'conectar' && (
                 <div className={`${TARJETA} flex flex-col gap-3 p-4`}>
                     <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 1: conecta la antena</p>
-                    <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
-                        <li>Conecta la antena a un puerto <b>LAN</b> del módem (con su PoE).</li>
-                        <li>Conecta este celular al <b>WiFi del módem</b>. No hace falta internet.</li>
-                        <li>Toca <b>Buscar antena</b>.</li>
-                    </ol>
+                    {etapa === 'cliente' ? (
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                            La antena ya probada sigue en el <b>WAN</b> del módem. Con el celular en el WiFi del módem, toca <b>Buscar antena</b>.
+                        </p>
+                    ) : (
+                        <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+                            <li>Conecta la antena (de fábrica) a un puerto <b>LAN</b> del módem, con su PoE.</li>
+                            <li>Conecta este celular al <b>WiFi del módem</b>. No hace falta internet.</li>
+                            <li>Toca <b>Buscar antena</b>.</li>
+                        </ol>
+                    )}
                     {!pedirClave ? (
                         <>
-                            <label><span className={ETIQUETA_CAMPO}>IP de la antena</span>
-                                <input value={ip} onChange={(e) => setIp(e.target.value)} inputMode="decimal" className={`${CAMPO} font-mono`} /></label>
+                            {etapa === 'instalacion' && (
+                                <label><span className={ETIQUETA_CAMPO}>IP de la antena</span>
+                                    <input value={ip} onChange={(e) => setIp(e.target.value)} inputMode="decimal" className={`${CAMPO} font-mono`} /></label>
+                            )}
                             <button type="button" onClick={() => void buscar()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>Buscar antena</button>
                         </>
                     ) : (
@@ -363,10 +445,12 @@ export default function TechAntena() {
                             <button type="button" onClick={() => void entrar()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>Entrar</button>
                         </>
                     )}
+                    {etapa === 'cliente' && (
+                        <button type="button" onClick={instalarOtra} className="text-xs font-semibold text-slate-500">Instalar otra antena (empezar de nuevo)</button>
+                    )}
                 </div>
             )}
-
-            {paso === 2 && (
+            {paso === 'red' && (
                 <div className={`${TARJETA} flex flex-col gap-3 p-4`}>
                     <div className="flex items-center justify-between">
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 2: conéctame a una red WiFi</p>
@@ -427,63 +511,98 @@ export default function TechAntena() {
                 </div>
             )}
 
-            {paso === 3 && estado && <Alineacion estado={estado} sinRespuesta={sinRespuesta}
-                onCambiar={irAPaso2} onTerminar={terminarAlineacion} ocupado={Boolean(ocupado)} textoSiguiente={ordenId ? 'Siguiente: configurar' : 'Terminar instalación'}
+            {paso === 'alinear' && estado && <Alineacion estado={estado} sinRespuesta={sinRespuesta}
+                onCambiar={irARed} onTerminar={terminarAlineacion} ocupado={Boolean(ocupado)} textoSiguiente="Siguiente: probar"
                 pitido={pitido} onPitido={() => void cambiarPitido()} />}
 
-            {paso === 4 && (
-                <div className={`${TARJETA} flex flex-col gap-3 p-4`} data-testid="configurar">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 4: configura la antena del cliente</p>
-                    {!orden ? (
-                        <p className="text-sm text-amber-700 dark:text-amber-300">
-                            Faltan los datos del cliente. Activa la orden con internet y vuelve a abrir el asistente desde ella.
-                        </p>
-                    ) : !configurada ? (
+            {paso === 'probar' && (
+                <div className={`${TARJETA} flex flex-col gap-3 p-4`} data-testid="probar">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 4: prueba la antena con el PPPoE de instalación</p>
+                    {!instalacion ? (
+                        <p className="text-sm text-amber-700 dark:text-amber-300">Falta la configuración de instalación: abre esta pantalla con internet una vez.</p>
+                    ) : !aplicada ? (
                         <>
                             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
-                                <dt className="text-slate-500">Cliente</dt><dd className="font-semibold">{orden.nombre}</dd>
-                                <dt className="text-slate-500">Modo</dt><dd className="font-semibold">Router con PPPoE</dd>
-                                <dt className="text-slate-500">PPPoE</dt><dd className="font-mono font-semibold">{orden.plantilla.pppoe_usuario}</dd>
-                                <dt className="text-slate-500">IP de la antena</dt><dd className="font-mono font-semibold">{orden.plantilla.ip} (VLAN {orden.plantilla.vlan})</dd>
-                                <dt className="text-slate-500">Red al módem</dt><dd className="font-mono font-semibold">{orden.plantilla.lan_ip}</dd>
+                                <dt className="text-slate-500">Modo</dt><dd className="font-semibold">Router</dd>
+                                <dt className="text-slate-500">PPPoE de instalación</dt><dd className="font-mono font-semibold">{instalacion.pppoe_usuario}</dd>
+                                <dt className="text-slate-500">Red al módem</dt><dd className="font-mono font-semibold">{instalacion.lan_ip}</dd>
                                 <dt className="text-slate-500">Sector</dt><dd className="font-semibold">{medicion?.ssid} · {medicion?.senal} dBm</dd>
+                                <dt className="text-slate-500">MAC</dt><dd className="font-mono font-semibold">{medicion?.mac || '—'}</dd>
                             </dl>
-                            {!orden.plantilla.usuario_empresa && (
-                                <p className="text-xs text-amber-700 dark:text-amber-300">Sin usuario de la empresa configurado: la antena se queda con su clave actual.</p>
-                            )}
-                            <button type="button" onClick={() => void configurar()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>
-                                Aplicar configuración del cliente
+                            <button type="button" onClick={() => void aplicarInstalacion()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>
+                                Aplicar configuración de instalación
                             </button>
                         </>
                     ) : (
                         <>
-                            <p className={`rounded-xl p-3 text-sm ${PILDORA.verde}`}>✓ Configuración aplicada en la antena.</p>
+                            <p className={`rounded-xl p-3 text-sm ${PILDORA.verde}`}>✓ Configuración de instalación aplicada.</p>
                             <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700 dark:text-slate-200">
                                 <li>Pasa el cable de la antena al puerto <b>WAN</b> (azul) del módem.</li>
-                                <li>Deja el módem como viene de fábrica (IP dinámica) y ponle el WiFi del cliente.</li>
-                                <li>Espera aquí: el sistema confirma cuando conecte.</li>
+                                <li>El módem va de fábrica (IP dinámica): ponle el WiFi del cliente.</li>
+                                <li>Espera aquí: el sistema confirma cuando la antena tenga servicio.</li>
                             </ol>
-                            <div className="flex flex-col gap-1.5 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
-                                <Comprobacion ok={Boolean(conexion?.pppoe.conectado)} texto={conexion?.pppoe.conectado ? `PPPoE conectado (${conexion.pppoe.ip})` : 'Esperando que conecte el PPPoE…'} />
-                                <Comprobacion ok={Boolean(conexion?.antena?.responde)} texto={conexion?.antena?.responde ? `La antena responde en ${conexion.ip_antena}` : 'Esperando que la antena responda en su IP…'} />
-                                {!conexion && <p className="text-[11px] text-slate-500">Se revisa cada 6 s; necesita internet (llega por el PPPoE o por datos).</p>}
+                            <div className="rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
+                                <Comprobacion ok={Boolean(sesionInstalacion)} texto={sesionInstalacion
+                                    ? `La antena tiene servicio (PPPoE de instalación en ${sesionInstalacion.router}, ${sesionInstalacion.ip})`
+                                    : 'Esperando el PPPoE de instalación de esta antena…'} />
+                                {!sesionInstalacion && <p className="mt-1 text-[11px] text-slate-500">Se revisa cada 5 s; necesita internet (llega por la misma antena).</p>}
                             </div>
-                            <button type="button" onClick={() => void terminar()} disabled={!conexion?.pppoe.conectado} className={BOTON_EXITO}>
-                                Terminar instalación
+                            <button type="button" onClick={guardarInstalada} disabled={!sesionInstalacion} className={BOTON_EXITO}>Antena funcionando: seguir</button>
+                            <button type="button" onClick={guardarInstalada} className="text-xs font-semibold text-slate-500">Seguir sin confirmar</button>
+                        </>
+                    )}
+                </div>
+            )}
+
+            {paso === 'lista' && (
+                <div className={`${TARJETA} flex flex-col items-center gap-3 p-6 text-center`}>
+                    <CheckCircleIcon className="h-12 w-12 text-emerald-500" />
+                    <p className="text-lg font-bold text-slate-900 dark:text-white">Antena instalada y probada</p>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
+                        {instalada?.ssid} · {instalada?.senal} dBm · calidad <b>{instalada?.calidad}</b>. Ahora activa al cliente: al terminar, el asistente le pone sus datos a la antena.
+                    </p>
+                    <button type="button" onClick={() => navigate(ordenId ? `/tech/activar/${ordenId}` : '/tech/dashboard')} className={BOTON_EXITO}>
+                        {ordenId ? 'Activar al cliente' : 'Ir a mis órdenes'}
+                    </button>
+                </div>
+            )}
+
+            {paso === 'configurar' && (
+                <div className={`${TARJETA} flex flex-col gap-3 p-4`} data-testid="configurar">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 2: pon los datos del cliente</p>
+                    {!orden ? (
+                        <p className="text-sm text-amber-700 dark:text-amber-300">Faltan los datos del cliente. Activa la orden con internet y abre el asistente desde ella.</p>
+                    ) : !aplicada ? (
+                        <>
+                            <dl className="grid grid-cols-2 gap-x-3 gap-y-1 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
+                                <dt className="text-slate-500">Cliente</dt><dd className="font-semibold">{orden.nombre}</dd>
+                                <dt className="text-slate-500">PPPoE</dt><dd className="font-mono font-semibold">{orden.plantilla.pppoe_usuario}</dd>
+                                <dt className="text-slate-500">IP de la antena</dt><dd className="font-mono font-semibold">{orden.plantilla.ip} (VLAN {orden.plantilla.vlan})</dd>
+                                <dt className="text-slate-500">Sector</dt><dd className="font-semibold">{instalada?.ssid} · {instalada?.senal} dBm</dd>
+                            </dl>
+                            <button type="button" onClick={() => void aplicarCliente()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>
+                                Aplicar datos del cliente
                             </button>
+                        </>
+                    ) : (
+                        <>
+                            <p className={`rounded-xl p-3 text-sm ${PILDORA.verde}`}>✓ Datos del cliente aplicados. La antena cambia al PPPoE de {orden.nombre}.</p>
+                            <div className="flex flex-col gap-1.5 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
+                                <Comprobacion ok={Boolean(conexion?.pppoe.conectado)} texto={conexion?.pppoe.conectado ? `PPPoE del cliente conectado (${conexion.pppoe.ip})` : 'Esperando el PPPoE del cliente…'} />
+                                <Comprobacion ok={Boolean(conexion?.antena?.responde)} texto={conexion?.antena?.responde ? `La antena responde en ${conexion.ip_antena}` : 'Esperando que la antena responda en su IP…'} />
+                            </div>
+                            <button type="button" onClick={() => void terminar()} disabled={!conexion?.pppoe.conectado} className={BOTON_EXITO}>Terminar instalación</button>
                             <button type="button" onClick={() => void terminar()} className="text-xs font-semibold text-slate-500">Terminar sin confirmar</button>
                         </>
                     )}
                 </div>
             )}
 
-            {paso === 5 && (
+            {paso === 'terminada' && (
                 <div className={`${TARJETA} flex flex-col items-center gap-3 p-6 text-center`}>
                     <CheckCircleIcon className="h-12 w-12 text-emerald-500" />
                     <p className="text-lg font-bold text-slate-900 dark:text-white">Instalación terminada</p>
-                    <p className="text-sm text-slate-600 dark:text-slate-300">
-                        {registro || <>Conectada a <b>{(medicion || estado)?.ssid}</b> · calidad <b>{(medicion || estado) ? veredictoInstalacion((medicion || estado) as EstadoAntena).texto : ''}</b>.</>}
-                    </p>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">{registro || 'Antena con los datos del cliente.'}</p>
                     <button type="button" onClick={() => navigate('/tech/dashboard')} className={BOTON_EXITO}>Volver al inicio</button>
                 </div>
             )}

@@ -34,6 +34,16 @@ export function esAppNativa(): boolean {
     return Capacitor.isNativePlatform();
 }
 
+/** Para probar la antena con el PPPoE de instalación (GET /red-inalambrica/antena/instalacion). */
+export interface PlantillaInstalacion {
+    pppoe_usuario: string;
+    lan_ip: string;
+    pais: string;
+    potencia: number;
+    borrar: string[];
+    claves: Record<string, string>;
+}
+
 /** La arma el servidor (GET /ordenes/{id}/antena) con los datos del cliente. */
 export interface PlantillaAntena {
     ip: string;
@@ -66,6 +76,8 @@ export interface EstadoAntena {
     frecuencia?: string;
     distanciaM?: number | null;
     apMac?: string;
+    /** MAC del radio (ath0): la que ve el MikroTik en el PPPoE. */
+    mac?: string;
     enlazada: boolean;
 }
 
@@ -186,7 +198,7 @@ export class Antena {
 
     async estado(): Promise<EstadoAntena> {
         type Valores = Record<string, string | number | undefined> & { polling?: Record<string, number> };
-        const datos = Antena.json<{ host?: Valores; wireless?: Valores }>(await this.pedir('/status.cgi'));
+        const datos = Antena.json<{ host?: Valores; wireless?: Valores; interfaces?: Array<{ ifname?: string; hwaddr?: string }> }>(await this.pedir('/status.cgi'));
         if (!datos) throw new Error('La antena no mostró su estado');
         const host: Valores = datos.host || {};
         const wifi: Valores = datos.wireless || {};
@@ -208,6 +220,7 @@ export class Antena {
             frecuencia: texto(wifi.frequency),
             distanciaM: numero(wifi.distance),
             apMac: texto(wifi.apmac),
+            mac: (datos.interfaces || []).find((i) => i.ifname === 'ath0')?.hwaddr,
             enlazada: Boolean(wifi.apmac) && wifi.apmac !== '00:00:00:00:00:00',
         };
     }
@@ -270,7 +283,7 @@ export class Antena {
      * bloque de red conservando el sector y su clave. Después la antena cambia
      * de IP local (192.168.20.1), así que no se espera a que vuelva aquí.
      */
-    async aplicarPlantilla(plantilla: PlantillaAntena): Promise<void> {
+    async aplicarPlantilla(plantilla: PlantillaAntena | PlantillaInstalacion): Promise<void> {
         await this.aplicarCambios(plantilla.claves, { borrar: plantilla.borrar, esperar: false });
     }
 
@@ -300,10 +313,18 @@ export class Antena {
      * Enlaza la antena (estación WDS) al sector elegido, fijada a su MAC.
      * WPA/WPA2 personal va por wpa_supplicant, como en las antenas de clientes.
      */
-    async conectarSector(sector: Sector, claveWifi?: string): Promise<void> {
+    async conectarSector(sector: Sector, claveWifi?: string, radio: { pais?: string; potencia?: number } = {}): Promise<void> {
         const abierto = !sector.seguridad || sector.seguridad === 'none';
         if (!abierto && (!claveWifi || claveWifi.length < 8)) throw new Error('Falta la clave WiFi del sector (mínimo 8 caracteres)');
+        const pais = radio.pais || '511';
         const cambios: Record<string, string | null> = {
+            // País "Licensed" (511) como las antenas de la red: con el de fábrica
+            // (México) no se habilitan las frecuencias de los sectores y el enlace
+            // se cae. Potencia baja para alinear.
+            'radio.countrycode': pais,
+            'radio.1.countrycode': pais,
+            'radio.countrylicense': '0',
+            'radio.1.txpower': String(radio.potencia ?? 5),
             'radio.1.mode': 'Managed',
             'wireless.1.ssid': sector.ssid,
             'wireless.1.ap': sector.mac,

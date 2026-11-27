@@ -426,7 +426,7 @@ export default function TechActivar() {
                             : esAppNativa() && resultado.orden_id
                                 ? (
                                     <Link to={`/tech/antena?orden=${resultado.orden_id}`} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-violet-600 text-sm font-bold text-white">
-                                        📡 Configurar antena del cliente
+                                        📡 Poner datos del cliente en la antena
                                     </Link>
                                 )
                                 : <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">Configura la antena con la app de Android (FdezNet Técnico).</p>
@@ -604,11 +604,21 @@ export default function TechActivar() {
                             )}
                         </label>
                     )}
-                    {esAntena && esAppNativa() && (
-                        <Link to={`/tech/antena${ordenId ? `?orden=${ordenId}` : ''}`} className="block rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm font-semibold text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300">
-                            📡 Abrir asistente de antena (buscar, sectores y señal)
-                        </Link>
-                    )}
+                    {esAntena && esAppNativa() && (() => {
+                        const probada = antenaProbada();
+                        return (
+                            <div className="flex flex-col gap-2">
+                                {probada && (
+                                    <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
+                                        ✓ Antena probada: {probada.ssid} · {probada.senal} dBm · {probada.calidad}
+                                    </p>
+                                )}
+                                <Link to={`/tech/antena${ordenId ? `?orden=${ordenId}` : ''}`} className="block rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm font-semibold text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300">
+                                    📡 {probada ? 'Volver a probar la antena' : 'Instalar y probar la antena (antes de activar)'}
+                                </Link>
+                            </div>
+                        );
+                    })()}
                     {esAntena && (
                         <label className="block"><span className={etiqueta}>MAC de la WAN de la antena{esDhcp ? '' : ' (opcional)'}</span>
                             <input value={form.mac_address} onChange={(e) => cambiar({ mac_address: e.target.value })} placeholder="AA:BB:CC:DD:EE:FF" className={`${campo} font-mono uppercase`} /></label>
@@ -706,4 +716,13 @@ function guardarAntenaDeOrden(data: Resultado) {
         nombre: data.nombre, contrato: data.contrato, usuario_pppoe: data.usuario_pppoe,
         password_pppoe: data.password_pppoe, plantilla: data.antena.plantilla,
     }));
+}
+
+/** La antena que el asistente ya probó con el PPPoE de instalación (ver TechAntena). */
+function antenaProbada(): { ssid?: string; senal?: number | null; calidad?: string } | null {
+    try {
+        return JSON.parse(localStorage.getItem('antena-instalada') || 'null');
+    } catch {
+        return null;
+    }
 }
