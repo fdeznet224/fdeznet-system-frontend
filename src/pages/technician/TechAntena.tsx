@@ -413,6 +413,8 @@ export default function TechAntena() {
         }
         localStorage.removeItem(claveOrden(ordenId || ''));
         localStorage.removeItem(CLAVE_ANTENA_INSTALADA);
+        // La pantalla de la activación ya no ofrece configurar la antena.
+        if (ordenId) localStorage.setItem(`antena-lista:${ordenId}`, '1');
         setPaso('terminada');
     };
 

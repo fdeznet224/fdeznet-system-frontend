@@ -420,18 +420,22 @@ export default function TechActivar() {
                     <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-500/20 dark:bg-emerald-500/10">
                         <CheckCircleIcon className="h-10 w-10 shrink-0 text-emerald-600" />
                         <div>
-                            <p className="font-bold text-emerald-700 dark:text-emerald-400">Servicio activo y orden cerrada</p>
+                            <p className="font-bold text-emerald-700 dark:text-emerald-400">
+                                {resultado.tipo_conexion === 'radio' ? 'Servicio activo' : 'Servicio activo y orden cerrada'}
+                            </p>
                             <p className="text-xs text-emerald-700/80 dark:text-emerald-300/80">
                                 {resultado.wifi?.automatica
                                     ? 'Abajo ves cuando la ONU quede configurada con su PPPoE y su WiFi.'
                                     : resultado.tipo_conexion === 'radio'
-                                        ? 'Ahora configura la antena con el asistente (abajo).'
+                                        ? (antenaLista(resultado.orden_id)
+                                            ? 'Pon en el módem del cliente el WiFi de abajo.'
+                                            : 'Ahora configura la antena con el asistente (abajo).')
                                         : 'Configura la ONU del cliente con estos datos.'}
                             </p>
                         </div>
                     </div>
                     {resultado.wifi?.automatica && resultado.cliente_id ? <EstadoOnuNueva clienteId={resultado.cliente_id} /> : null}
-                    {resultado.tipo_conexion === 'radio' && (
+                    {resultado.tipo_conexion === 'radio' && !antenaLista(resultado.orden_id) && (
                         resultado.antena?.aviso
                             ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">Antena: {resultado.antena.aviso}</p>
                             : esAppNativa() && resultado.orden_id
@@ -736,4 +740,9 @@ function antenaProbada(): { ssid?: string; senal?: number | null; calidad?: stri
     } catch {
         return null;
     }
+}
+
+/** El asistente ya dejó la antena con los datos del cliente (ver TechAntena). */
+function antenaLista(ordenId?: number | null): boolean {
+    return Boolean(ordenId && localStorage.getItem(`antena-lista:${ordenId}`));
 }
