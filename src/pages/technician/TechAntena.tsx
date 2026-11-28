@@ -387,7 +387,8 @@ export default function TechAntena() {
             try {
                 const { data } = await client.post<{ resumen: string }>(`/ordenes/${ordenId}/antena`, {
                     ssid: instalada.ssid || 'desconocido', frecuencia: instalada.frecuencia, senal: instalada.senal,
-                    ccq: instalada.ccq, distancia_m: instalada.distanciaM, modelo: instalada.modelo,
+                    ccq: instalada.ccq && instalada.ccq > 100 ? Math.round(instalada.ccq / 10) : instalada.ccq,
+                    distancia_m: instalada.distanciaM, modelo: instalada.modelo,
                     calidad: instalada.calidad, configurada: aplicada,
                 });
                 setRegistro(data.resumen);
