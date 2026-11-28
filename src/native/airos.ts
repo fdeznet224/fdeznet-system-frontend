@@ -430,13 +430,13 @@ export async function buscarAntena(ip = IP_DE_FABRICA): Promise<Antena | null> {
     return null;
 }
 
-/** Calidad de la señal para alinear (dBm de airOS). */
+/** Calidad de la señal para alinear (dBm de airOS), con los rangos del dueño. */
 export function calidadSenal(dbm: number | null | undefined): { texto: string; tono: 'verde' | 'ambar' | 'rojo' } {
-    if (dbm === null || dbm === undefined || Number.isNaN(dbm)) return { texto: 'Sin enlace', tono: 'rojo' };
-    if (dbm >= -65) return { texto: 'Excelente', tono: 'verde' };
-    if (dbm >= -72) return { texto: 'Buena', tono: 'verde' };
-    if (dbm >= -78) return { texto: 'Regular: ajusta la antena', tono: 'ambar' };
-    return { texto: 'Mala: mueve la antena', tono: 'rojo' };
+    if (dbm === null || dbm === undefined || Number.isNaN(dbm) || dbm >= 0) return { texto: 'Sin enlace', tono: 'rojo' };
+    if (dbm >= -60) return { texto: 'Excelente', tono: 'verde' };
+    if (dbm >= -65) return { texto: 'Óptima', tono: 'verde' };
+    if (dbm >= -70) return { texto: 'Aceptable: ajusta la antena', tono: 'ambar' };
+    return { texto: 'Débil: mueve la antena', tono: 'rojo' };
 }
 
 export type NivelInstalacion = 'excelente' | 'optima' | 'regular' | 'mala';
@@ -453,18 +453,16 @@ export function veredictoInstalacion(e: Pick<EstadoAntena, 'enlazada' | 'senal' 
         return { nivel: 'mala', texto: 'Sin enlace', consejo: 'La antena no está conectada al sector.' };
     }
     const orden: NivelInstalacion[] = ['excelente', 'optima', 'regular', 'mala'];
-    const porSenal: NivelInstalacion = e.senal >= -60 ? 'excelente' : e.senal >= -68 ? 'optima' : e.senal >= -75 ? 'regular' : 'mala';
-    const ccq = e.ccq ?? null;
-    const porCcq: NivelInstalacion = ccq === null || ccq === 0 ? 'excelente' : ccq >= 90 ? 'excelente' : ccq >= 80 ? 'optima' : ccq >= 60 ? 'regular' : 'mala';
-    const usaAirmax = Boolean(e.capacidadAirmax || e.calidadAirmax);
-    const cap = e.capacidadAirmax ?? 0;
-    const porCapacidad: NivelInstalacion = !usaAirmax ? 'excelente' : cap >= 70 ? 'excelente' : cap >= 50 ? 'optima' : cap >= 30 ? 'regular' : 'mala';
-    const nivel = [porSenal, porCcq, porCapacidad].reduce((peor, n) => (orden.indexOf(n) > orden.indexOf(peor) ? n : peor), 'excelente' as NivelInstalacion);
+    // Manda la señal (rangos del dueño): -60 o mejor excelente, -65 óptima, -70 aceptable, peor débil.
+    let i = e.senal >= -60 ? 0 : e.senal >= -65 ? 1 : e.senal >= -70 ? 2 : 3;
+    // Un CCQ realmente malo (con tráfico) baja un nivel.
+    if (e.ccq && e.ccq > 0 && e.ccq < 60) i = Math.min(3, i + 1);
+    const nivel = orden[i];
     const textos: Record<NivelInstalacion, [string, string]> = {
-        excelente: ['Excelente', 'Lista para terminar.'],
-        optima: ['Óptima', 'Buena instalación; puedes terminar.'],
-        regular: ['Regular', 'Mueve la antena poco a poco hacia la torre hasta que suba la señal.'],
-        mala: ['Mala', 'Apunta mejor a la torre o prueba otro sector.'],
+        excelente: ['Excelente', 'Rango ideal: el equipo da su máximo desempeño.'],
+        optima: ['Óptima', 'Buen equilibrio entre potencia y claridad: máximo ancho de banda.'],
+        regular: ['Aceptable', 'Funciona, pero puede variar la velocidad con carga: ajusta la antena poco a poco.'],
+        mala: ['Débil', 'Conexión intermitente y lenta: apunta mejor a la torre o prueba otro sector.'],
     };
     return { nivel, texto: textos[nivel][0], consejo: textos[nivel][1] };
 }

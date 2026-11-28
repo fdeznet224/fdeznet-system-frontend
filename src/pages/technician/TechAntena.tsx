@@ -306,7 +306,7 @@ export default function TechAntena() {
     /** De Alinear a Probar: se guarda la medición (después de aplicar ya no se lee igual aquí). */
     const terminarAlineacion = () => {
         if (!estado) return;
-        if (veredictoInstalacion(estado).nivel === 'mala' && !window.confirm('La instalación quedó mala. ¿Seguir de todos modos?')) return;
+        if (veredictoInstalacion(estado).nivel === 'mala' && !window.confirm('La señal quedó débil. ¿Seguir de todos modos?')) return;
         setMedicion(estado);
         setAplicada(false);
         setSesionInstalacion(null);
