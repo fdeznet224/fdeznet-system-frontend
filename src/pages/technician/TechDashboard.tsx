@@ -96,6 +96,8 @@ interface NavButtonProps {
 }
 
 export default function TechDashboard() {
+    // Con red solo de fibra no se muestra nada de antenas.
+    const tipoRed = useBrand().brand.tipo_red;
     const navigate = useNavigate();
     const { online } = useSync();
     const { brand } = useBrand();
@@ -454,7 +456,7 @@ export default function TechDashboard() {
                         >
                             <CalendarDaysIcon className="h-5 w-5" /> Simular cobro para un cliente
                         </button>
-                        {esAppNativa() && (
+                        {esAppNativa() && tipoRed !== 'fibra' && (
                             <button
                                 type="button"
                                 onClick={() => navigate('/tech/antena')}

@@ -253,6 +253,9 @@ export default function TechActivar() {
     const conexionFija = tipoRed === 'wisp' ? 'radio' as const : tipoRed === 'fibra' ? 'fibra' as const : null;
     const conexion: 'fibra' | 'radio' = conexionFija || form.tipo_conexion || (infra && !infra.olt ? 'radio' : 'fibra');
     const esAntena = conexion === 'radio';
+    // La antena ya probada con el asistente trae su MAC; la IP la da el pool.
+    const probada = esAntena && esAppNativa() ? antenaProbada() : null;
+    const macAntena = (probada?.mac || form.mac_address).trim();
     const nap = infra?.naps.find((n) => String(n.id) === form.caja_nap_id);
     const onuElegida = useMemo(
         () => catalogo?.onus.find((o) => normalizarSerie(o.identificador) === normalizarSerie(form.onu)),
@@ -310,10 +313,10 @@ export default function TechActivar() {
         if (!esAntena && infra?.olt && !onuElegida && normalizarSerie(form.onu).length < SERIE_MINIMA) {
             return toast.error('Escribe, escanea o elige el serial/MAC de la ONU instalada');
         }
-        if (esAntena && !infra?.pool_antenas && !(form.ip_antena || '').trim()) return toast.error('Falta la IP de administración de la antena');
+        if (esAntena && !probada && !infra?.pool_antenas && !(form.ip_antena || '').trim()) return toast.error('Falta la IP de administración de la antena');
         if (!esAntena && form.caja_nap_id && !form.puerto_nap) return toast.error('Indica el puerto de la caja NAP');
         if (!form.latitud || !form.longitud) return toast.error('Falta capturar la ubicación GPS');
-        if (esDhcp && !form.mac_address.trim()) {
+        if (esDhcp && !(esAntena ? macAntena : form.mac_address.trim())) {
             return toast.error(esAntena ? 'Falta la MAC de la WAN de la antena' : 'Falta la MAC que ve el MikroTik');
         }
 
@@ -336,7 +339,7 @@ export default function TechActivar() {
                 puerto_nap: !esAntena && form.puerto_nap ? Number(form.puerto_nap) : null,
                 latitud: Number(form.latitud),
                 longitud: Number(form.longitud),
-                mac_address: esDhcp || esAntena ? form.mac_address.trim() || null : null,
+                mac_address: esDhcp || esAntena ? (esAntena ? macAntena : form.mac_address.trim()) || null : null,
                 meses_gratis: mesesGratis,
                 tipo_conexion: conexion,
                 ip_antena: esAntena ? (form.ip_antena || '').trim() : null,
@@ -599,7 +602,7 @@ export default function TechActivar() {
                             IP fija: al activar te digo qué IP ponerle {esAntena ? 'a la antena' : 'al equipo'}. No lleva usuario PPPoE.
                         </p>
                     )}
-                    {esAntena && (
+                    {esAntena && !probada && (
                         <label className="block"><span className={etiqueta}>IP de administración de la antena{infra?.pool_antenas ? ' (opcional)' : ''}</span>
                             <input value={form.ip_antena || ''} onChange={(e) => cambiar({ ip_antena: e.target.value })} placeholder={infra?.pool_antenas ? 'Automática del pool' : '192.168.1.20'} inputMode="decimal" className={`${campo} font-mono`} />
                             {infra?.pool_antenas && (
@@ -610,12 +613,12 @@ export default function TechActivar() {
                         </label>
                     )}
                     {esAntena && esAppNativa() && (() => {
-                        const probada = antenaProbada();
                         return (
                             <div className="flex flex-col gap-2">
                                 {probada && (
                                     <p className="rounded-xl bg-emerald-50 p-3 text-xs font-semibold text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
                                         ✓ Antena probada: {probada.ssid} · {probada.senal} dBm · {probada.calidad}
+                                        <span className="mt-1 block font-mono font-normal">MAC {probada.mac || '—'} · IP de administración: la da el sistema al activar</span>
                                     </p>
                                 )}
                                 <Link to={`/tech/antena${ordenId ? `?orden=${ordenId}` : ''}`} className="block rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm font-semibold text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300">
@@ -624,7 +627,7 @@ export default function TechActivar() {
                             </div>
                         );
                     })()}
-                    {esAntena && (
+                    {esAntena && !probada && (
                         <label className="block"><span className={etiqueta}>MAC de la WAN de la antena{esDhcp ? '' : ' (opcional)'}</span>
                             <input value={form.mac_address} onChange={(e) => cambiar({ mac_address: e.target.value })} placeholder="AA:BB:CC:DD:EE:FF" className={`${campo} font-mono uppercase`} /></label>
                     )}
@@ -724,7 +727,7 @@ function guardarAntenaDeOrden(data: Resultado) {
 }
 
 /** La antena que el asistente ya probó con el PPPoE de instalación (ver TechAntena). */
-function antenaProbada(): { ssid?: string; senal?: number | null; calidad?: string } | null {
+function antenaProbada(): { ssid?: string; senal?: number | null; calidad?: string; mac?: string } | null {
     try {
         return JSON.parse(localStorage.getItem('antena-instalada') || 'null');
     } catch {
