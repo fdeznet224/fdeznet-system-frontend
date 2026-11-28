@@ -211,9 +211,10 @@ export default function TechActivar() {
                     plan_id: data.solicitud.plan_id ? String(data.solicitud.plan_id) : '',
                     plantilla_id: data.infraestructura?.plantilla_id ? String(data.infraestructura.plantilla_id) : '',
                     onu: onu?.identificador || '',
-                    // Viene de una prueba de antena exitosa: la conexión es por antena.
-                    tipo_conexion: antenaProbada() ? 'radio' : '',
                     ...(borrador || {}),
+                    // Viene de una prueba de antena exitosa: la conexión es por antena
+                    // (salvo que el técnico ya la cambiara en su borrador).
+                    tipo_conexion: borrador?.tipo_conexion || (antenaProbada() ? 'radio' : ''),
                 });
                 if (fromCache) toast('Sin internet: datos guardados en tu celular');
             } catch {
