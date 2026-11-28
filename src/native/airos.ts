@@ -37,6 +37,8 @@ export function esAppNativa(): boolean {
 /** Para probar la antena con el PPPoE de instalación (GET /red-inalambrica/antena/instalacion). */
 export interface PlantillaInstalacion {
     pppoe_usuario: string;
+    /** Usuario de la empresa para todas las antenas (se pone al entrar a una de fábrica). */
+    acceso?: { usuario: string; clave: string; clave_hash: string } | null;
     lan_ip: string;
     pais: string;
     potencia: number;
@@ -311,6 +313,23 @@ export class Antena {
             await esperar(3000);
         }
         throw new Error('La antena no volvió después de aplicar la configuración');
+    }
+
+    /**
+     * Antena de fábrica (ubnt): le pone el usuario y la clave de la empresa,
+     * como pide la app de Ubiquiti antes de configurar, y vuelve a entrar con ellos.
+     */
+    async ponerUsuario(usuario: string, clave: string, claveHash: string): Promise<void> {
+        await this.aplicarCambios(
+            { 'users.status': 'enabled', 'users.1.status': 'enabled', 'users.1.name': usuario, 'users.1.password': claveHash },
+            { esperar: false },
+        );
+        this.credenciales = { usuario, clave };
+        await this.esperarRegreso();
+    }
+
+    get usuarioActual(): string | null {
+        return this.credenciales?.usuario ?? null;
     }
 
     /** Cambia la potencia de transmisión (la antena se reconecta ~20 s). */

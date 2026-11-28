@@ -191,23 +191,29 @@ export default function TechAntena() {
         void escanear();
     }, [escanear]);
 
-    const entrar = async (u = usuario, c = clave) => {
+    const seguirDespuesDeEntrar = async () => {
+        if (!antena.current) return;
+        const actual = await antena.current.estado();
+        setEstado(actual);
+        setAplicada(false);
+        if (etapa === 'cliente') setPaso('configurar');
+        else if (actual.enlazada) setPaso('alinear');
+        else irARed();
+    };
+
+    /** Entra con usuario y clave; con `seguir` pasa al siguiente paso. */
+    const entrar = async (u = usuario, c = clave, seguir = true) => {
         if (!antena.current) return false;
         setOcupado('Entrando a la antena…');
         setError(null);
         try {
             await antena.current.entrar(u, c);
-            const actual = await antena.current.estado();
-            setEstado(actual);
             setOcupado(null);
-            setAplicada(false);
-            if (etapa === 'cliente') setPaso('configurar');
-            else if (actual.enlazada) setPaso('alinear');
-            else irARed();
+            if (seguir) await seguirDespuesDeEntrar();
             return true;
         } catch (e) {
             setOcupado(null);
-            setError(e instanceof Error ? e.message : 'No se pudo entrar');
+            if (seguir) setError(e instanceof Error ? e.message : 'No se pudo entrar');
             return false;
         }
     };
@@ -230,10 +236,27 @@ export default function TechAntena() {
             return;
         }
         antena.current = encontrada;
-        if (!(await entrar(USUARIO_DE_FABRICA, CLAVE_DE_FABRICA))) {
-            setError(null);
-            setPedirClave(true);
+        const acceso = instalacion?.acceso;
+        // Primero con el usuario de la empresa (antena ya nuestra); si no, la de fábrica.
+        if (acceso && await entrar(acceso.usuario, acceso.clave, false)) return;
+        if (await entrar(USUARIO_DE_FABRICA, CLAVE_DE_FABRICA, false)) {
+            if (acceso) {
+                // De fábrica: se le pone el usuario de la empresa antes de configurar nada.
+                setOcupado('Poniendo el usuario de la empresa en la antena… se reconecta');
+                try {
+                    await encontrada.ponerUsuario(acceso.usuario, acceso.clave, acceso.clave_hash);
+                } catch (e) {
+                    setOcupado(null);
+                    setError(e instanceof Error ? e.message : 'No se pudo poner el usuario de la empresa');
+                    return;
+                }
+                setOcupado(null);
+            }
+            await seguirDespuesDeEntrar();
+            return;
         }
+        setError(null);
+        setPedirClave(true);
     };
 
     // Lectura continua en Alinear: los datos se ven en vivo.
@@ -453,7 +476,7 @@ export default function TechAntena() {
                         </>
                     ) : (
                         <>
-                            <p className="text-sm text-amber-700 dark:text-amber-300">La antena no entró con la clave de fábrica. Escribe su usuario y clave.</p>
+                            <p className="text-sm text-amber-700 dark:text-amber-300">La antena no entró ni con el usuario de la empresa ni con el de fábrica. Escribe su usuario y clave.</p>
                             <label><span className={ETIQUETA_CAMPO}>Usuario</span>
                                 <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoCapitalize="none" className={CAMPO} /></label>
                             <label><span className={ETIQUETA_CAMPO}>Clave</span>
