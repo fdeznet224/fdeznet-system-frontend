@@ -6,7 +6,7 @@ import {
 import {
     Antena, CLAVE_DE_FABRICA, IP_DE_FABRICA, USUARIO_DE_FABRICA, buscarAntena, calidadSenal, descubrirAntenas, esAppNativa,
     detenerPitido, guardarSectoresDelSistema, infoDeSector, iniciarPitido, sectoresGuardados,
-    SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EstadoAntena, type InfoSector, type PlantillaAntena,
+    SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EquipoDescubierto, type EstadoAntena, type InfoSector, type PlantillaAntena,
     type PlantillaInstalacion, type Sector,
 } from '@/native/airos';
 import client from '@/api/axios';
@@ -235,13 +235,25 @@ export default function TechAntena() {
     };
 
     const buscando = useRef(false);
-    const buscar = async () => {
+    const [radar, setRadar] = useState<EquipoDescubierto[] | null>(null);
+    useEffect(() => {
+        if (paso !== 'conectar' || pedirClave) return;
+        let vivo = true;
+        const barrer = async () => {
+            const encontrados = await descubrirAntenas(2000);
+            if (vivo) setRadar(encontrados);
+        };
+        void barrer();
+        const id = window.setInterval(() => void barrer(), 6000);
+        return () => { vivo = false; window.clearInterval(id); };
+    }, [paso, pedirClave]);
+    const buscar = async (ipElegida?: string) => {
         if (buscando.current) return;
         buscando.current = true;
         setAyuda(null);
         const lenta = window.setTimeout(() => setAyuda('¿Tarda? Apaga los datos móviles del celular y deja solo el WiFi del módem.'), 8000);
         try {
-            await buscarAntenaYEntrar();
+            await buscarAntenaYEntrar(ipElegida);
         } finally {
             window.clearTimeout(lenta);
             setAyuda(null);
@@ -249,17 +261,17 @@ export default function TechAntena() {
         }
     };
 
-    const buscarAntenaYEntrar = async () => {
-        setOcupado('Buscando la antena');
+    const buscarAntenaYEntrar = async (ipElegida?: string) => {
+        setOcupado(ipElegida ? `Abriendo la antena ${ipElegida}` : 'Buscando la antena');
         setError(null);
         // Primero el descubrimiento de Ubiquiti (la antena contesta con la IP que
         // tenga: DHCP del módem, 192.168.1.20 de fábrica o 192.168.20.1 ya probada);
         // si nada contesta, las IP conocidas.
-        const descubiertas = await descubrirAntenas();
+        const descubiertas = ipElegida ? [] : await descubrirAntenas();
         const macBuscada = (etapa === 'cliente' ? instalada?.mac : '')?.toUpperCase();
         descubiertas.sort((a, b) => Number(b.mac?.toUpperCase() === macBuscada) - Number(a.mac?.toUpperCase() === macBuscada));
         const fijas = etapa === 'cliente' ? [IP_INSTALADA, ip.trim()] : [ip.trim(), IP_INSTALADA];
-        const opciones = [...descubiertas.map((d) => d.ip), ...fijas];
+        const opciones = ipElegida ? [ipElegida] : [...descubiertas.map((d) => d.ip), ...fijas];
         let encontrada: Antena | null = null;
         for (const candidata of [...new Set(opciones)]) {
             encontrada = await buscarAntena(candidata).catch(() => null);
@@ -269,7 +281,8 @@ export default function TechAntena() {
             setOcupado(null);
             setError(etapa === 'cliente'
                 ? `No encontré la antena en ${IP_INSTALADA}. Revisa que su cable esté en el WAN del módem y el celular en el WiFi del módem.`
-                : `No encontré la antena. Revisa que el celular esté en el WiFi del módem y la antena conectada al módem.`);
+                : ipElegida ? `La antena ${ipElegida} no contestó. Revisa la IP o elígela del radar.`
+                    : `No encontré la antena. Revisa que el celular esté en el WiFi del módem y la antena conectada al módem.`);
             return;
         }
         antena.current = encontrada;
@@ -519,16 +532,47 @@ export default function TechAntena() {
                         <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
                             <li>Conecta la antena (de fábrica) a un puerto <b>LAN</b> del módem, con su PoE.</li>
                             <li>Conecta este celular al <b>WiFi del módem</b>. No hace falta internet.</li>
-                            <li>Toca <b>Buscar antena</b>.</li>
+                            <li>Toca tu antena en la lista <b>Antenas encontradas</b>.</li>
                         </ol>
                     )}
                     {!pedirClave ? (
                         <>
-                            {etapa === 'instalacion' && (
-                                <label><span className={ETIQUETA_CAMPO}>IP de la antena</span>
+                            <div className="rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
+                                <div className="mb-2 flex items-center justify-between">
+                                    <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                                        <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-3 w-3 rounded-full bg-emerald-500" /></span>
+                                        Antenas encontradas
+                                    </p>
+                                    <span className="text-[11px] text-slate-500">se actualiza sola</span>
+                                </div>
+                                {radar === null ? (
+                                    <p className="py-3 text-center text-xs text-slate-500">Buscando antenas en la red del módem…</p>
+                                ) : radar.length === 0 ? (
+                                    <p className="py-3 text-center text-xs text-slate-500">Aún no aparece ninguna. Revisa el cable y que el celular esté en el WiFi del módem.</p>
+                                ) : (
+                                    <ul className="flex flex-col gap-1.5">
+                                        {radar.map((d) => (
+                                            <li key={`${d.mac}-${d.ip}`}>
+                                                <button type="button" onClick={() => void buscar(d.ip)} disabled={Boolean(ocupado)}
+                                                    className="flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left transition active:scale-[0.99] dark:border-slate-700">
+                                                    <WifiIcon className="h-6 w-6 shrink-0 text-blue-600" />
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{d.nombre || d.modelo || 'Antena Ubiquiti'}</span>
+                                                        <span className="block truncate font-mono text-[11px] text-slate-500">{d.ip} · {d.mac}{d.modelo && d.nombre ? ` · ${d.modelo}` : ''}</span>
+                                                    </span>
+                                                    <span className="shrink-0 text-xs font-bold text-blue-600">Abrir</span>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                            <div className="flex items-end gap-2">
+                                <label className="flex-1"><span className={ETIQUETA_CAMPO}>O escribe la IP de la antena</span>
                                     <input value={ip} onChange={(e) => setIp(e.target.value)} inputMode="decimal" className={`${CAMPO} font-mono`} /></label>
-                            )}
-                            <button type="button" onClick={() => void buscar()} disabled={Boolean(ocupado)} className={BOTON_PRIMARIO}>Buscar antena</button>
+                                <button type="button" onClick={() => void buscar(ip.trim())} disabled={Boolean(ocupado) || !ip.trim()} className={`${BOTON_SECUNDARIO} h-11`}>Entrar</button>
+                            </div>
+                            <button type="button" onClick={() => void buscar()} disabled={Boolean(ocupado)} className="text-xs font-semibold text-blue-600">Buscar automáticamente</button>
                         </>
                     ) : (
                         <>
