@@ -170,7 +170,8 @@ export default function TechActivar() {
     const claveBorrador = `activacion-borrador-${ordenId}`;
 
     const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
-    const [form, setForm] = useState<Formulario>(VACIO);
+    // Viene de una prueba de antena exitosa: la instalación es por antena.
+    const [form, setForm] = useState<Formulario>(() => ({ ...VACIO, tipo_conexion: antenaProbada() ? 'radio' : '' }));
     const [contratos, setContratos] = useState<string[]>([]);
     const [ocupados, setOcupados] = useState<number[]>([]);
     const [activando, setActivando] = useState(false);

@@ -615,12 +615,17 @@ export default function TechAntena() {
             {paso === 'lista' && (
                 <div className={`${TARJETA} flex flex-col items-center gap-3 p-6 text-center`}>
                     <CheckCircleIcon className="h-12 w-12 text-emerald-500" />
-                    <p className="text-lg font-bold text-slate-900 dark:text-white">Antena instalada y probada</p>
+                    <p className="text-lg font-bold text-slate-900 dark:text-white">Prueba de antena exitosa</p>
                     <p className="text-sm text-slate-600 dark:text-slate-300">
-                        {instalada?.ssid} · {instalada?.senal} dBm · calidad <b>{instalada?.calidad}</b>. Ahora activa al cliente: al terminar, el asistente le pone sus datos a la antena.
+                        {instalada?.ssid} · {instalada?.senal} dBm · calidad <b>{instalada?.calidad}</b>. Ya tiene servicio de instalación.
+                        Al dar de alta al cliente, el asistente le pone sus datos a la antena solo.
                     </p>
-                    <button type="button" onClick={() => navigate(ordenId ? `/tech/activar/${ordenId}` : '/tech/dashboard')} className={BOTON_EXITO}>
-                        {ordenId ? 'Activar al cliente' : 'Ir a mis órdenes'}
+                    <button type="button" onClick={() => navigate(ordenId ? `/tech/activar/${ordenId}` : '/tech/activar/nueva')} className={BOTON_EXITO}>
+                        {ordenId ? 'Activar al cliente' : 'Dar de alta al cliente (nueva instalación)'}
+                    </button>
+                    <button type="button" onClick={() => { localStorage.removeItem(CLAVE_ANTENA_INSTALADA); setInstalada(null); navigate('/tech/dashboard'); }}
+                        className="text-xs font-semibold text-slate-500">
+                        No se instala: cerrar prueba
                     </button>
                 </div>
             )}
