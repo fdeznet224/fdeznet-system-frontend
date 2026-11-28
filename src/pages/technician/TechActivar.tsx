@@ -441,7 +441,7 @@ export default function TechActivar() {
                             : esAppNativa() && resultado.orden_id
                                 ? (
                                     <Link to={`/tech/antena?orden=${resultado.orden_id}`} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-violet-600 text-sm font-bold text-white">
-                                        📡 Poner datos del cliente en la antena
+                                        📡 Aplicar datos del cliente a la antena
                                     </Link>
                                 )
                                 : <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">Configura la antena con la app de Android (FdezNet Técnico).</p>

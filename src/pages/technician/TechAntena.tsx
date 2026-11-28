@@ -50,6 +50,18 @@ export interface AntenaInstalada {
     en: string;
 }
 
+/** Errores técnicos (Java, red) → un mensaje claro para el técnico. */
+function esErrorDeRed(e: unknown): boolean {
+    const t = e instanceof Error ? e.message : String(e ?? '');
+    return /Socket|Timeout|timed out|failed to connect|Connection|ECONN|refused|unreachable|reset|EOF|Unable to resolve/i.test(t);
+}
+
+function mensajeAmigable(e: unknown, alterno: string): string {
+    if (esErrorDeRed(e)) return 'La antena no responde por ahora (puede estar reiniciando su red). Espera unos segundos y vuelve a intentar.';
+    const t = e instanceof Error ? e.message : '';
+    return t && !/[A-Z][a-z]+Exception|\bat\b .*\(/.test(t) ? t : alterno;
+}
+
 function leerJson<T>(clave: string): T | null {
     try {
         return JSON.parse(localStorage.getItem(clave) || 'null') as T | null;
@@ -86,7 +98,9 @@ export default function TechAntena() {
     const [ocupado, setOcupado] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [estado, setEstado] = useState<EstadoAntena | null>(null);
-    const [sinRespuesta, setSinRespuesta] = useState(false);
+    const [fallos, setFallos] = useState(0);
+    const sinRespuesta = fallos > 0;
+    const [ayuda, setAyuda] = useState<string | null>(null);
     const [sectores, setSectores] = useState<Sector[] | null>(null);
     const [elegido, setElegido] = useState<Sector | null>(null);
     const [claveWifi, setClaveWifi] = useState('');
@@ -175,7 +189,7 @@ export default function TechAntena() {
 
     const escanear = useCallback(async () => {
         if (!antena.current) return;
-        setOcupado('Buscando redes WiFi…');
+        setOcupado('Buscando redes WiFi');
         setError(null);
         try {
             setSectores(await antena.current.escanear());
@@ -206,7 +220,7 @@ export default function TechAntena() {
     /** Entra con usuario y clave; con `seguir` pasa al siguiente paso. */
     const entrar = async (u = usuario, c = clave, seguir = true) => {
         if (!antena.current) return false;
-        setOcupado('Entrando a la antena…');
+        setOcupado('Entrando a la antena');
         setError(null);
         try {
             await antena.current.entrar(u, c);
@@ -215,7 +229,7 @@ export default function TechAntena() {
             return true;
         } catch (e) {
             setOcupado(null);
-            if (seguir) setError(e instanceof Error ? e.message : 'No se pudo entrar');
+            if (seguir) setError(mensajeAmigable(e, 'No se pudo entrar'));
             return false;
         }
     };
@@ -224,15 +238,19 @@ export default function TechAntena() {
     const buscar = async () => {
         if (buscando.current) return;
         buscando.current = true;
+        setAyuda(null);
+        const lenta = window.setTimeout(() => setAyuda('¿Tarda? Apaga los datos móviles del celular y deja solo el WiFi del módem.'), 8000);
         try {
             await buscarAntenaYEntrar();
         } finally {
+            window.clearTimeout(lenta);
+            setAyuda(null);
             buscando.current = false;
         }
     };
 
     const buscarAntenaYEntrar = async () => {
-        setOcupado('Buscando la antena…');
+        setOcupado('Buscando la antena');
         setError(null);
         // La de fábrica responde en 192.168.1.20; la ya probada, en la LAN del módem (192.168.20.1).
         const opciones = etapa === 'cliente' ? [IP_INSTALADA, ip.trim()] : [ip.trim(), IP_INSTALADA];
@@ -258,12 +276,12 @@ export default function TechAntena() {
         if (await entrar(USUARIO_DE_FABRICA, CLAVE_DE_FABRICA, false)) {
             if (acceso) {
                 // De fábrica: se le pone el usuario de la empresa antes de configurar nada.
-                setOcupado('Poniendo el usuario de la empresa en la antena… se reconecta');
+                setOcupado('Agregando el usuario de la empresa a la antena');
                 try {
                     await encontrada.ponerUsuario(acceso.usuario, acceso.clave, acceso.clave_hash);
                 } catch (e) {
                     setOcupado(null);
-                    setError(e instanceof Error ? e.message : 'No se pudo poner el usuario de la empresa');
+                    setError(mensajeAmigable(e, 'No se pudo poner el usuario de la empresa'));
                     return;
                 }
                 setOcupado(null);
@@ -275,19 +293,20 @@ export default function TechAntena() {
         setPedirClave(true);
     };
 
-    // Lectura continua en Alinear: los datos se ven en vivo.
+    // Lectura continua: en Alinear son los datos en vivo; en los demás pasos,
+    // el indicador de si la antena responde (en línea / reconectando).
     const leer = useCallback(async () => {
         if (!antena.current || aplicando.current) return;
         try {
             setEstado(await antena.current.estado());
-            setSinRespuesta(false);
+            setFallos(0);
         } catch {
-            setSinRespuesta(true);
+            setFallos((f) => f + 1);
         }
     }, []);
     useEffect(() => {
-        if (paso !== 'alinear') return;
-        const id = window.setInterval(() => void leer(), LECTURA_MS);
+        if (paso === 'conectar' || paso === 'lista' || paso === 'terminada') return;
+        const id = window.setInterval(() => void leer(), paso === 'alinear' ? LECTURA_MS : 4000);
         return () => window.clearInterval(id);
     }, [paso, leer]);
 
@@ -301,13 +320,13 @@ export default function TechAntena() {
     const cambiarPotencia = async (dbm: number) => {
         if (!antena.current) return;
         aplicando.current = true;
-        setOcupado(`Cambiando la potencia a ${dbm} dBm… la antena se reconecta`);
+        setOcupado(`Aplicando la potencia de ${dbm} dBm`);
         setError(null);
         try {
             await antena.current.cambiarPotencia(dbm);
             setEstado(await antena.current.estado());
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'No se pudo cambiar la potencia');
+            setError(mensajeAmigable(e, 'No se pudo cambiar la potencia'));
         } finally {
             aplicando.current = false;
             setOcupado(null);
@@ -317,28 +336,24 @@ export default function TechAntena() {
     const conectar = async () => {
         if (!antena.current || !elegido) return;
         aplicando.current = true;
-        setOcupado(`Conectando a ${elegido.ssid}… tarda unos 30 segundos`);
+        setOcupado(`Aplicando la configuración de ${elegido.ssid}`);
         setError(null);
+        let pasar = false;
         try {
             await antena.current.conectarSector(elegido, claveWifi.trim(), { pais: instalacion?.pais, potencia: instalacion?.potencia });
-            let ultimo: EstadoAntena | null = null;
-            for (let i = 0; i < 30; i += 1) {
-                ultimo = await antena.current.estado().catch(() => null);
-                if (ultimo?.enlazada) break;
-                await new Promise((r) => window.setTimeout(r, 2000));
-            }
-            if (ultimo) setEstado(ultimo);
-            if (ultimo?.enlazada) {
-                if (elegido.seguridad !== 'none' && claveWifi.trim()) localStorage.setItem(`clave-sector:${elegido.ssid}`, claveWifi.trim());
-                setPaso('alinear');
-            } else {
-                setError(`No se conectó a ${elegido.ssid}. Revisa la clave WiFi (toca el ojo para verla) o apunta mejor la antena.`);
-            }
+            pasar = true;
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'No se pudo conectar a la red');
+            // La antena reinicia su red al aplicar: si se pierde la respuesta, se sigue en Alinear.
+            if (esErrorDeRed(e)) pasar = true;
+            else setError(mensajeAmigable(e, 'No se pudo aplicar la configuración del sector.'));
         } finally {
             aplicando.current = false;
             setOcupado(null);
+        }
+        if (pasar) {
+            if (elegido.seguridad !== 'none' && claveWifi.trim()) localStorage.setItem(`clave-sector:${elegido.ssid}`, claveWifi.trim());
+            setFallos(0);
+            setPaso('alinear');
         }
     };
 
@@ -355,13 +370,13 @@ export default function TechAntena() {
     const aplicarInstalacion = async () => {
         if (!antena.current || !instalacion) return;
         aplicando.current = true;
-        setOcupado('Aplicando la configuración de instalación…');
+        setOcupado('Aplicando la configuración de instalación');
         setError(null);
         try {
             await antena.current.aplicarPlantilla(instalacion);
             setAplicada(true);
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'No se pudo configurar la antena');
+            setError(mensajeAmigable(e, 'No se pudo configurar la antena'));
         } finally {
             aplicando.current = false;
             setOcupado(null);
@@ -383,13 +398,13 @@ export default function TechAntena() {
     const aplicarCliente = async () => {
         if (!antena.current || !orden) return;
         aplicando.current = true;
-        setOcupado(`Poniendo los datos de ${orden.nombre} en la antena…`);
+        setOcupado(`Aplicando los datos de ${orden.nombre} a la antena`);
         setError(null);
         try {
             await antena.current.aplicarPlantilla(orden.plantilla);
             setAplicada(true);
         } catch (e) {
-            setError(e instanceof Error ? e.message : 'No se pudo configurar la antena');
+            setError(mensajeAmigable(e, 'No se pudo configurar la antena'));
         } finally {
             aplicando.current = false;
             setOcupado(null);
@@ -472,12 +487,12 @@ export default function TechAntena() {
                 ))}
             </ol>
 
-            {error && <p className={`rounded-xl p-3 text-sm ${PILDORA.rojo}`}>{error}</p>}
-            {ocupado && (
-                <p className={`flex items-center gap-2 rounded-xl p-3 text-sm ${PILDORA.azul}`}>
-                    <ArrowPathIcon className="h-4 w-4 animate-spin" /> {ocupado}
-                </p>
+            {antena.current && paso !== 'conectar' && paso !== 'lista' && paso !== 'terminada' && (
+                <EstadoConexion ocupado={Boolean(ocupado)} fallos={fallos} enlazada={Boolean(estado?.enlazada)} />
             )}
+
+            {error && <p className={`rounded-xl p-3 text-sm ${PILDORA.rojo}`}>{error}</p>}
+            {ocupado && <Procesando titulo={ocupado} ayuda={ayuda} />}
 
             {ordenId && (
                 <p className={`rounded-xl p-3 text-xs ${orden || etapa === 'instalacion' ? PILDORA.azul : PILDORA.ambar}`}>
@@ -718,11 +733,17 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
         <div className={`${TARJETA} flex flex-col gap-3 p-4`} data-testid="alineacion">
             <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-slate-900 dark:text-white">Paso 3: alinea la antena</p>
-                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${sinRespuesta ? PILDORA.ambar : PILDORA.verde}`}>
-                    {sinRespuesta ? 'Reconectando…' : '● En vivo'}
-                </span>
+                {enlazada && !sinRespuesta && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${PILDORA.verde}`}>● En vivo</span>}
             </div>
-            <p className="text-center text-xs text-slate-500">Conectada a <b>{estado.ssid}</b> · {estado.frecuencia}</p>
+            {enlazada ? (
+                <p className="text-center text-xs text-slate-500">Conectada a <b>{estado.ssid}</b> · {estado.frecuencia}</p>
+            ) : (
+                <div className="flex flex-col items-center gap-2 rounded-2xl bg-amber-50 p-4 text-center dark:bg-amber-500/10">
+                    <ArrowPathIcon className="h-8 w-8 animate-spin text-amber-600" />
+                    <p className="text-sm font-bold text-amber-800 dark:text-amber-200">Conectando al sector{estado.ssid ? ` ${estado.ssid}` : ''}…</p>
+                    <p className="text-xs text-amber-800/80 dark:text-amber-200/80">Sin enlace todavía. En cuanto se enlace, aquí aparecen la señal y los datos para alinear.</p>
+                </div>
+            )}
 
             <div className={`rounded-2xl p-4 text-center ${colores.caja}`}>
                 <p className="text-xs font-semibold uppercase tracking-wide opacity-80">Instalación</p>
@@ -805,6 +826,42 @@ function Comprobacion({ ok, texto }: { ok: boolean; texto: string }) {
     return (
         <p className={`flex items-center gap-2 ${ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500'}`}>
             {ok ? <CheckCircleIcon className="h-5 w-5" /> : <ArrowPathIcon className="h-5 w-5 animate-spin" />} {texto}
+        </p>
+    );
+}
+
+/** Pantalla de espera centrada mientras se aplica algo en la antena. */
+function Procesando({ titulo, ayuda }: { titulo: string; ayuda: string | null }) {
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-6 backdrop-blur-sm">
+            <div className="flex w-full max-w-xs flex-col items-center gap-4 rounded-3xl bg-white p-6 text-center shadow-2xl dark:bg-slate-900">
+                <span className="relative flex h-16 w-16 items-center justify-center">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-blue-400/30" />
+                    <ArrowPathIcon className="h-10 w-10 animate-spin text-blue-600" />
+                </span>
+                <p className="text-base font-bold text-slate-900 dark:text-white">{titulo}…</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                    La antena puede reiniciar su red un momento. No cierres la app ni desconectes el módem.
+                </p>
+                {ayuda && <p className="rounded-xl bg-amber-50 p-2 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">{ayuda}</p>}
+            </div>
+        </div>
+    );
+}
+
+/** Si la antena responde: en línea, aplicando, reconectando o sin respuesta. */
+function EstadoConexion({ ocupado, fallos, enlazada }: { ocupado: boolean; fallos: number; enlazada: boolean }) {
+    const [texto, tono] = ocupado
+        ? ['Aplicando cambios en la antena', 'azul' as const]
+        : fallos >= 5
+            ? ['Sin respuesta de la antena', 'rojo' as const]
+            : fallos > 0
+                ? ['Reconectando con la antena…', 'ambar' as const]
+                : enlazada ? ['Antena en línea · enlazada al sector', 'verde' as const] : ['Antena en línea · sin enlace al sector', 'ambar' as const];
+    return (
+        <p className={`flex items-center justify-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold ${PILDORA[tono]}`}>
+            <span className={`h-2 w-2 rounded-full ${tono === 'verde' ? 'bg-emerald-500' : tono === 'rojo' ? 'bg-rose-500' : tono === 'azul' ? 'animate-pulse bg-blue-500' : 'animate-pulse bg-amber-500'}`} />
+            {texto}
         </p>
     );
 }
