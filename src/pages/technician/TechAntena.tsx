@@ -638,7 +638,7 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
     const v = veredictoInstalacion(estado);
     const colores = {
         excelente: { texto: 'text-emerald-600', fondo: 'bg-emerald-500', caja: 'bg-emerald-50 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200' },
-        optima: { texto: 'text-teal-600', fondo: 'bg-teal-500', caja: 'bg-teal-50 text-teal-800 dark:bg-teal-500/10 dark:text-teal-200' },
+        optima: { texto: 'text-green-600', fondo: 'bg-green-500', caja: 'bg-green-50 text-green-800 dark:bg-green-500/10 dark:text-green-200' },
         regular: { texto: 'text-amber-500', fondo: 'bg-amber-500', caja: 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200' },
         mala: { texto: 'text-rose-600', fondo: 'bg-rose-500', caja: 'bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-200' },
     }[v.nivel];
