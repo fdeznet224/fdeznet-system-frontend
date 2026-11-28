@@ -87,6 +87,39 @@ export interface EstadoAntena {
     enlazada: boolean;
 }
 
+/** Revisión de una antena ya instalada (airOS 6): lo que ayuda a encontrar una falla. */
+export interface Diagnostico {
+    nombre?: string;
+    modelo?: string;
+    mac?: string;
+    firmware?: string;
+    encendidaSeg: number | null;
+    modoRed: 'router' | 'bridge' | string;
+    sector?: string;
+    frecuencia?: string;
+    anchoCanal: number | null;
+    potencia: number | null;
+    enlazada: boolean;
+    senalLocal: number | null;
+    senalRemota: number | null;
+    ruido: number | null;
+    txMbps: number | null;
+    rxMbps: number | null;
+    distanciaM: number | null;
+    ccq: number | null;
+    calidadAirmax: number | null;
+    capacidadAirmax: number | null;
+    enlaceSeg: number | null;
+    ap: { nombre?: string; modelo?: string } | null;
+    cable: { conectado: boolean; velocidad: number | null; completo: boolean; errores: number };
+    pppoe: { activo: boolean; ip?: string };
+    ipAdmin?: string;
+    ipLan?: string;
+    /** Bytes acumulados del servicio (bajada/subida): con dos lecturas se saca el tráfico. */
+    bytes: { bajada: number; subida: number };
+    cpu: number | null;
+}
+
 export interface Sector {
     ssid: string;
     mac: string;
@@ -231,6 +264,68 @@ export class Antena {
             potencia: numero(wifi.txpower),
             // Al reconectar airOS deja la MAC del AP con señal 0: eso no es enlace.
             enlazada: Boolean(wifi.apmac) && wifi.apmac !== '00:00:00:00:00:00' && Number(wifi.signal) < 0,
+        };
+    }
+
+    /** Revisión completa (airOS 6: status.cgi, sta.cgi e iflist.cgi). */
+    async diagnostico(): Promise<Diagnostico> {
+        type Mapa = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const [st, sta, ifl] = await Promise.all([
+            this.pedir('/status.cgi').then((r) => Antena.json<Mapa>(r)),
+            this.pedir('/sta.cgi').then((r) => Antena.json<Mapa[]>(r)).catch(() => null),
+            this.pedir('/iflist.cgi').then((r) => Antena.json<Mapa>(r)).catch(() => null),
+        ]);
+        if (!st) throw new Error('La antena no mostró su estado');
+        const host: Mapa = st.host || {};
+        const w: Mapa = st.wireless || {};
+        const num = (v: unknown) => (v === undefined || v === null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+        const estacion: Mapa = (sta || [])[0] || {};
+        const remoto: Mapa = estacion.remote || {};
+        const interfaces: Mapa[] = (ifl?.interfaces as Mapa[]) || [];
+        const iface = (n: string) => interfaces.find((i) => i.ifname === n);
+        const eth = iface('eth0');
+        const ethEstado: Mapa = (eth?.status?.[0] as Mapa) || (st.interfaces || []).find((i: Mapa) => i.ifname === 'eth0')?.status || {};
+        const ethStats: Mapa = eth?.stats || {};
+        const ppp = iface('ppp0');
+        const admin = interfaces.find((i) => /^ath0\.\d+$/.test(String(i.ifname)) && i.ipv4?.addr);
+        const servicio = ppp || iface('ath0');
+        const enlazada = Boolean(w.apmac) && w.apmac !== '00:00:00:00:00:00' && Number(w.signal) < 0;
+        const distancias = [num(w.distance), num(estacion.distance), num(remoto.distance)].filter((d): d is number => d !== null && d > 0);
+        return {
+            nombre: host.hostname,
+            modelo: String(host.devmodel || '').trim() || undefined,
+            mac: (st.interfaces || []).find((i: Mapa) => i.ifname === 'ath0')?.hwaddr,
+            firmware: host.fwversion,
+            encendidaSeg: num(host.uptime),
+            modoRed: host.netrole || '',
+            sector: w.essid,
+            frecuencia: w.frequency,
+            anchoCanal: num(w.chanbw) || num(w.chwidth),
+            potencia: num(w.txpower),
+            enlazada,
+            senalLocal: enlazada ? num(w.signal) : null,
+            senalRemota: enlazada ? num(remoto.signal) : null,
+            ruido: num(w.noisef),
+            txMbps: num(w.txrate),
+            rxMbps: num(w.rxrate),
+            distanciaM: distancias.length ? Math.max(...distancias) : null,
+            ccq: ((v) => (v === null ? null : v > 100 ? Math.round(v / 10) : v))(num(w.ccq)),
+            calidadAirmax: num(w.polling?.quality),
+            capacidadAirmax: num(w.polling?.capacity),
+            enlaceSeg: num(estacion.uptime),
+            ap: enlazada && (remoto.hostname || remoto.platform) ? { nombre: remoto.hostname, modelo: remoto.platform } : null,
+            cable: {
+                conectado: Number(ethEstado.plugged) === 1,
+                velocidad: num(ethEstado.speed),
+                completo: Number(ethEstado.duplex) === 1,
+                errores: ['rx_errors', 'rx_frame', 'rx_crc', 'tx_errors', 'collisions'].reduce((t, k) => t + (num(ethStats[k]) || 0), 0),
+            },
+            pppoe: { activo: Boolean(ppp?.ipv4?.addr), ip: ppp?.ipv4?.addr },
+            ipAdmin: admin?.ipv4?.addr,
+            ipLan: eth?.ipv4?.addr,
+            // En router el servicio es ppp0 (rx = bajada); en puente, el radio.
+            bytes: { bajada: num(servicio?.stats?.rx_bytes) || 0, subida: num(servicio?.stats?.tx_bytes) || 0 },
+            cpu: num(host.cpuload),
         };
     }
 

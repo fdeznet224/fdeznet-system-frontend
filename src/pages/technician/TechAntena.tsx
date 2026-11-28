@@ -1,3 +1,4 @@
+import RevisionAntena from './RevisionAntena';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -12,7 +13,7 @@ import {
 import client from '@/api/axios';
 import { BOTON_EXITO, BOTON_PRIMARIO, BOTON_SECUNDARIO, CAMPO, ETIQUETA_CAMPO, PILDORA, TARJETA } from '@/components/ui/estilo';
 
-type Paso = 'conectar' | 'red' | 'alinear' | 'probar' | 'lista' | 'configurar' | 'terminada';
+type Paso = 'conectar' | 'red' | 'alinear' | 'probar' | 'lista' | 'configurar' | 'terminada' | 'revisar';
 const PASOS_INSTALACION: Array<[Paso, string]> = [['conectar', 'Conectar'], ['red', 'Red WiFi'], ['alinear', 'Alinear'], ['probar', 'Probar'], ['lista', 'Lista']];
 const PASOS_CLIENTE: Array<[Paso, string]> = [['conectar', 'Conectar'], ['configurar', 'Cliente'], ['terminada', 'Terminar']];
 const LECTURA_MS = 1500;
@@ -214,7 +215,14 @@ export default function TechAntena() {
         const actual = await antena.current.estado();
         setEstado(actual);
         setAplicada(false);
-        if (etapa === 'cliente') setPaso('configurar');
+        if (etapa === 'cliente') {
+            setPaso('configurar');
+            return;
+        }
+        // Una antena en modo router ya es de un cliente: se abre su revisión.
+        const instalada = await antena.current.diagnostico().then((d) => d.modoRed === 'router').catch(() => false);
+        setRevisando(instalada);
+        if (instalada) setPaso('revisar');
         else if (actual.enlazada) setPaso('alinear');
         else irARed();
     };
@@ -236,6 +244,8 @@ export default function TechAntena() {
         }
     };
 
+    // Antena ya instalada abierta desde el radar: se revisa, no se instala.
+    const [revisando, setRevisando] = useState(false);
     const buscando = useRef(false);
     const [radar, setRadar] = useState<EquipoDescubierto[] | null>(null);
     useEffect(() => {
@@ -361,7 +371,7 @@ export default function TechAntena() {
         fallosSeguidos.current = 0;
     }, [reconectar]);
     useEffect(() => {
-        if (paso === 'conectar' || paso === 'lista' || paso === 'terminada') return;
+        if (paso === 'conectar' || paso === 'lista' || paso === 'terminada' || paso === 'revisar') return;
         const id = window.setInterval(() => void leer(), paso === 'alinear' ? LECTURA_MS : 4000);
         return () => window.clearInterval(id);
     }, [paso, leer]);
@@ -528,10 +538,10 @@ export default function TechAntena() {
         <div className="mx-auto flex max-w-md flex-col gap-4 p-4 pb-24">
             <div className="flex items-center gap-2">
                 <button type="button" onClick={() => navigate(-1)} className="p-2" aria-label="Atrás"><ArrowLeftIcon className="h-5 w-5" /></button>
-                <h1 className="text-lg font-bold text-slate-900 dark:text-white">{etapa === 'cliente' ? 'Antena del cliente' : 'Instalar antena'}</h1>
+                <h1 className="text-lg font-bold text-slate-900 dark:text-white">{paso === 'revisar' ? 'Revisar antena' : etapa === 'cliente' ? 'Antena del cliente' : 'Instalar antena'}</h1>
             </div>
 
-            <ol className={`grid gap-1 ${pasos.length === 5 ? 'grid-cols-5' : 'grid-cols-3'}`}>
+            {!revisando && <ol className={`grid gap-1 ${pasos.length === 5 ? 'grid-cols-5' : 'grid-cols-3'}`}>
                 {pasos.map(([id, nombre], n) => (
                     <li key={id} className="flex flex-col items-center gap-1">
                         <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${n < indice
@@ -541,9 +551,9 @@ export default function TechAntena() {
                         <span className={`text-[11px] font-semibold ${n === indice ? 'text-slate-900 dark:text-white' : 'text-slate-400'}`}>{nombre}</span>
                     </li>
                 ))}
-            </ol>
+            </ol>}
 
-            {antena.current && paso !== 'conectar' && paso !== 'lista' && paso !== 'terminada' && (
+            {antena.current && paso !== 'conectar' && paso !== 'lista' && paso !== 'terminada' && paso !== 'revisar' && (
                 <EstadoConexion ocupado={Boolean(ocupado)} fallos={fallos} enlazada={Boolean(estado?.enlazada)} />
             )}
 
@@ -687,8 +697,14 @@ export default function TechAntena() {
                 </div>
             )}
 
+            {paso === 'revisar' && antena.current && (
+                <RevisionAntena antena={antena.current} onAlinear={() => setPaso('alinear')}
+                    onReconfigurar={() => { setRevisando(false); irARed(); }} />
+            )}
+
             {paso === 'alinear' && estado && <Alineacion estado={estado} sinRespuesta={sinRespuesta}
-                onCambiar={irARed} onTerminar={terminarAlineacion} ocupado={Boolean(ocupado)} textoSiguiente="Siguiente: probar"
+                onCambiar={irARed} onTerminar={revisando ? () => setPaso('revisar') : terminarAlineacion} ocupado={Boolean(ocupado)}
+                textoSiguiente={revisando ? 'Listo: volver a la revisión' : 'Siguiente: probar'}
                 pitido={pitido} onPitido={() => void cambiarPitido()} onPotencia={(dbm) => void cambiarPotencia(dbm)} />}
 
             {paso === 'probar' && (
