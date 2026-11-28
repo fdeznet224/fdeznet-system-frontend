@@ -319,64 +319,68 @@ export class Antena {
     }
 
     /**
-     * Enlaza la antena (estación WDS) al sector elegido, fijada a su MAC.
-     * WPA/WPA2 personal va por wpa_supplicant, como en las antenas de clientes.
+     * Enlaza la antena (estación WDS) al sector elegido mandando el formulario
+     * Wireless (link.cgi) igual que el navegador: se toman todos los campos que
+     * la antena ya trae (incluidos los de su placa) y solo se cambia lo del
+     * sector. Editando system.cfg a mano el enlace se caía en el saludo WPA2
+     * (grabado desde el navegador el 27 nov: así sí enlaza y se mantiene).
      */
     async conectarSector(
         sector: Sector, claveWifi?: string, radio: { pais?: string; potencia?: number; ieee?: string; anchoCanal?: number } = {},
     ): Promise<void> {
+        if (this.version === 8) throw new Error('Configurar airOS 8 todavía no está disponible');
         const abierto = !sector.seguridad || sector.seguridad === 'none';
         if (!abierto && (!claveWifi || claveWifi.length < 8)) throw new Error('Falta la clave WiFi del sector (mínimo 8 caracteres)');
+        const pagina = String((await this.pedir('/link.cgi')).data || '');
+        const campos = camposDelFormulario(pagina);
+        if (!campos.token) throw new Error('La antena no mostró su página Wireless');
         const pais = radio.pais || '511';
-        const cambios: Record<string, string | null> = {
-            // País "Licensed" (511) como las antenas de la red: con el de fábrica
-            // (México) no se habilitan las frecuencias de los sectores y el enlace
-            // se cae. Potencia baja para alinear.
-            'radio.countrycode': pais,
-            'radio.1.countrycode': pais,
-            'radio.countrylicense': '0',
-            'radio.1.txpower': String(radio.potencia ?? 5),
-            // Igual que el formulario Wireless de airOS (grabado el 27 nov con la
-            // antena que sí enlazó): 11n HT40 a 40 MHz como los sectores; con el
-            // modo "auto" de fábrica se quedaba en 20 MHz y el saludo WPA2 fallaba.
-            'radio.1.mode': 'managed',
-            'radio.1.ieee_mode': radio.ieee || '11naht40',
-            'radio.1.chanbw': String(radio.anchoCanal ?? 40),
-            'radio.1.rate.auto': 'enabled',
-            'radio.1.rate.mcs': '7',
-            'radio.1.mcastrate': '0',
-            'radio.rate_module': 'atheros',
-            'wireless.1.authmode': '1',
-            'wireless.1.scan_list.status': 'disabled',
-            'wireless.1.scan_list.channels': '',
-            'wireless.hideindoor.status': 'disabled',
-            'wireless.1.ssid': sector.ssid,
-            'wireless.1.ap': sector.mac,
-            'wireless.1.wds.status': 'enabled',
-            'wireless.1.security.type': 'none',
+        const cambios: Record<string, string> = {
+            wmode: 'sta', oldwmode: 'sta', wds_chkbox: 'enabled',
+            essid: sector.ssid, hidessid: 'disabled', apmac: sector.mac,
+            country: pais, old_country: pais, chan_freq: '0',
+            // 11n a 40 MHz: también enlaza con sectores de 20 MHz.
+            ieee_mode: radio.ieee || '11naht', chanbw_select: String(radio.anchoCanal ?? 40), chanbw: String(radio.anchoCanal ?? 40),
+            dfs: 'on', txpower: String(radio.potencia ?? 5),
+            rate_module: 'atheros', rate: campos.rate && campos.rate !== 'undefined' ? campos.rate : '7', rate_auto: 'enabled', mcast_rate: '0',
+            security: abierto ? 'none' : sector.seguridad === 'wpa' ? 'wpaaes' : 'wpa2aes',
         };
-        if (abierto) {
-            Object.assign(cambios, { 'wpasupplicant.status': 'disabled', 'wpasupplicant.device.1.status': 'disabled' });
-        } else {
-            Object.assign(cambios, {
-                'wpasupplicant.status': 'enabled',
-                'wpasupplicant.device.1.status': 'enabled',
-                'wpasupplicant.device.1.devname': 'ath0',
-                'wpasupplicant.device.1.driver': 'madwifi',
-                'wpasupplicant.device.1.profile': 'WPA-PSK',
-                'wpasupplicant.profile.1.name': 'WPA-PSK',
-                'wpasupplicant.profile.1.network.1.ssid': sector.ssid,
-                'wpasupplicant.profile.1.network.1.bssid': sector.mac,
-                'wpasupplicant.profile.1.network.1.psk': claveWifi as string,
-                'wpasupplicant.profile.1.network.1.key_mgmt.1.name': 'WPA-PSK',
-                'wpasupplicant.profile.1.network.1.pairwise.1.name': 'CCMP',
-                // "wpa" = WPA1 (proto WPA); "wpa2" = RSN.
-                'wpasupplicant.profile.1.network.1.proto.1.name': sector.seguridad === 'wpa' ? 'WPA' : 'RSN',
-                'wpasupplicant.profile.1.network.1.eap.1.status': 'disabled',
-            });
-        }
-        await this.aplicarCambios(cambios);
+        if (!abierto) Object.assign(cambios, { wpa_auth: 'WPA-PSK', wpa_key: claveWifi as string });
+        // Los que la página deja desactivados no los manda el navegador.
+        const fuera = new Set(['cc', 'country_ctrl', 'ieee_mode_select', 'antenna_info', 'obey_regulatory_status', 'channel_scan_list',
+            'edit_scan_channels', 'authtype', 'wep_key_length', 'wep_key_type', 'wep_key', 'wep_key_id', 'wpa_eap', 'wpa_inner',
+            'wpa_user', 'wpa_ident', 'wpa_passwd', ...(abierto ? ['wpa_auth', 'wpa_key'] : [])]);
+        const envio = { ...campos, ...cambios };
+        const lista: Campo[] = Object.entries(envio)
+            .filter(([nombre, valor]) => !fuera.has(nombre) && valor !== undefined && valor !== 'undefined')
+            .map(([key, value]) => ({ key, value: String(value), type: 'string' as const }));
+        // Al guardar, airOS reinicia la red (la LAN se apaga un momento): la respuesta puede no llegar.
+        await this.pedir('/link.cgi', { metodo: 'POST', campos: lista }).catch(() => null);
+        await esperar(3000);
+        if (await this.responde()) await this.pedir('/apply.cgi').catch(() => null);
+        await this.esperarRegreso(180000);
     }
+}
+
+/** Campos de un formulario de airOS con su valor actual (como los mandaría el navegador). */
+export function camposDelFormulario(html: string): Record<string, string> {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const forma = doc.querySelector('form');
+    const campos: Record<string, string> = {};
+    if (!forma) return campos;
+    forma.querySelectorAll('input, select, textarea').forEach((nodo) => {
+        const e = nodo as HTMLElement & { name: string };
+        const tipo = (e.getAttribute('type') || '').toLowerCase();
+        if (!e.name || tipo === 'button' || tipo === 'submit' || tipo === 'file') return;
+        if ((tipo === 'checkbox' || tipo === 'radio') && !e.hasAttribute('checked')) return;
+        if (e.tagName === 'SELECT') {
+            const opcion = e.querySelector('option[selected]') as HTMLOptionElement | null;
+            campos[e.name] = opcion ? opcion.value : (e.querySelector('option') as HTMLOptionElement | null)?.value ?? '';
+        } else {
+            campos[e.name] = e.getAttribute('value') ?? '';
+        }
+    });
+    return campos;
 }
 
 function esperar(ms: number) {
