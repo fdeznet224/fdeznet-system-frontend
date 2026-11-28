@@ -184,10 +184,26 @@ public class AntenaHttpPlugin extends Plugin {
                     dormir(2200);
                     continue;
                 }
-                // Continuo: cada dBm cambia el tono y la velocidad (como un detector).
-                double f = Math.max(0, Math.min(1, (senalActual + 90) / 45.0));   // -90 dBm = 0, -45 dBm = 1
-                int hz = (int) (300 + f * 1700);
-                long pausa = (long) (1400 - f * 1320);
+                // Por nivel, con la tabla de señal del dueño (cada nivel suena distinto):
+                // excelente (-60 o mejor) agudo y rápido, más rápido mientras mejor;
+                // óptima (-60 a -65) medio; aceptable (-65 a -70) lento; débil grave y muy lento.
+                int s = senalActual;
+                int hz;
+                long pausa;
+                if (s >= -60) {
+                    double f = Math.max(0, Math.min(1, (s + 60) / 15.0));   // -60 → 0, -45 → 1
+                    hz = (int) (1700 + f * 500);
+                    pausa = (long) (220 - f * 160);
+                } else if (s >= -65) {
+                    hz = 1250;
+                    pausa = 420;
+                } else if (s >= -70) {
+                    hz = 850;
+                    pausa = 750;
+                } else {
+                    hz = 450;
+                    pausa = 1300;
+                }
                 tono(hz, 70);
                 dormir(70 + pausa);
             }

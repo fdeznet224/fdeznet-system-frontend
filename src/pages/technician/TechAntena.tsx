@@ -5,7 +5,7 @@ import {
 } from '@heroicons/react/24/outline';
 import {
     Antena, CLAVE_DE_FABRICA, IP_DE_FABRICA, USUARIO_DE_FABRICA, buscarAntena, calidadSenal, esAppNativa,
-    capacidadEstimada, detenerPitido, guardarSectoresDelSistema, infoDeSector, iniciarPitido, sectoresGuardados,
+    detenerPitido, guardarSectoresDelSistema, infoDeSector, iniciarPitido, sectoresGuardados,
     SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EstadoAntena, type InfoSector, type PlantillaAntena,
     type PlantillaInstalacion, type Sector,
 } from '@/native/airos';
@@ -633,7 +633,6 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
     const [potencia, setPotencia] = useState<number | null>(null);
     const actual = estado.potencia ?? null;
     const elegida = potencia ?? actual ?? 5;
-    const estimada = capacidadEstimada(estado);
     const enlazada = Boolean(estado.enlazada);
     const v = veredictoInstalacion(estado);
     const colores = {
@@ -675,21 +674,12 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
                 <Dato nombre="Bajada" valor={estado.rxMbps} sufijo=" Mbps" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
-                    <p className="text-[10px] font-semibold uppercase text-slate-500">Capacidad estimada</p>
-                    <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                        {estimada ? `↓ ${estimada.bajada} · ↑ ${estimada.subida} Mb` : '—'}
-                    </p>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
-                    <p className="text-[10px] font-semibold uppercase text-slate-500">Distancia a la torre</p>
-                    <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                        {estado.distanciaM ? (estado.distanciaM >= 1000 ? `${(estado.distanciaM / 1000).toFixed(2)} km` : `${estado.distanciaM} m`) : '—'}
-                    </p>
-                </div>
+            <div className="rounded-xl bg-slate-50 p-2 text-center dark:bg-slate-800/60">
+                <p className="text-[10px] font-semibold uppercase text-slate-500">Distancia a la torre</p>
+                <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                    {estado.distanciaM ? (estado.distanciaM >= 1000 ? `${(estado.distanciaM / 1000).toFixed(2)} km` : `${estado.distanciaM} m`) : '—'}
+                </p>
             </div>
-            <p className="text-center text-[11px] text-slate-500">La capacidad es un cálculo con el enlace; la prueba real de velocidad va después de configurar.</p>
 
             <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-2 dark:bg-slate-800/60">
                 <span className="flex-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -707,7 +697,7 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
                     ? 'bg-violet-600 text-white' : 'border border-violet-300 text-violet-700 dark:border-violet-500/40 dark:text-violet-300'}`}>
                 {pitido ? '🔊 Pitido activo: toca para apagarlo' : '🔈 Activar pitido para alinear'}
             </button>
-            {pitido && <p className="-mt-1 text-center text-[11px] text-slate-500">Más rápido y más agudo = mejor señal. Sigue sonando con el celular bloqueado.</p>}
+            {pitido && <p className="-mt-1 text-center text-[11px] text-slate-500">Agudo y rápido = excelente · medio = óptima · lento = aceptable · grave = débil. Sigue sonando con el celular bloqueado.</p>}
 
             <div className="grid grid-cols-2 gap-2">
                 <button type="button" onClick={onCambiar} disabled={ocupado} className={`${BOTON_SECUNDARIO} h-11`}>Cambiar de sector</button>
