@@ -23,6 +23,7 @@ const AntenaHttp = registerPlugin<{
     }): Promise<HttpResponse>;
     iniciarPitido(opciones: { url: string; cookie: string }): Promise<void>;
     descubrir(opciones: { esperaMs?: number; ips?: string[] }): Promise<{ equipos: EquipoDescubierto[] }>;
+    saltos(): Promise<{ ips: string[] }>;
     detenerPitido(): Promise<void>;
 }>('AntenaHttp');
 
@@ -442,11 +443,18 @@ export interface EquipoDescubierto {
     ssid?: string;
 }
 
+function esIpPrivada(ip: string): boolean {
+    return /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+}
+
 /** Equipos Ubiquiti que contestan el descubrimiento (UDP 10001), con la IP que tengan. */
 export async function descubrirAntenas(esperaMs = 2500, conocidas: string[] = ['192.168.20.1', IP_DE_FABRICA]): Promise<EquipoDescubierto[]> {
     let equipos: EquipoDescubierto[] = [];
+    // Los routers del camino (segundo y tercer salto): la antena del cliente en modo
+    // router contesta ahí con su IP, sea cual sea.
+    const saltos = await AntenaHttp.saltos().then((r) => (r.ips || []).slice(1).filter(esIpPrivada)).catch(() => [] as string[]);
     try {
-        equipos = (await AntenaHttp.descubrir({ esperaMs, ips: conocidas })).equipos || [];
+        equipos = (await AntenaHttp.descubrir({ esperaMs, ips: [...new Set([...saltos, ...conocidas])] })).equipos || [];
     } catch {
         equipos = [];
     }

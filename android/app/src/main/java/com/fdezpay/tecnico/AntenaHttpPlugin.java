@@ -210,6 +210,40 @@ public class AntenaHttpPlugin extends Plugin {
         });
     }
 
+    // Saltos de red hacia afuera (ping con TTL 1, 2, 3): el router que contesta en
+    // cada salto. Detrás del módem del cliente, el segundo salto es la antena en
+    // modo router, tenga la IP que tenga. No necesita internet: basta la ruta.
+    @PluginMethod
+    public void saltos(PluginCall call) {
+        hilos.execute(() -> {
+            JSArray ips = new JSArray();
+            java.util.regex.Pattern desde = java.util.regex.Pattern.compile("[Ff]rom (\\d+\\.\\d+\\.\\d+\\.\\d+)");
+            for (int ttl = 1; ttl <= 3; ttl++) {
+                try {
+                    Process proceso = new ProcessBuilder("/system/bin/ping", "-c", "1", "-W", "1", "-t", String.valueOf(ttl), "8.8.8.8")
+                        .redirectErrorStream(true).start();
+                    String salida = new String(leerTodo(proceso.getInputStream()), StandardCharsets.UTF_8);
+                    proceso.waitFor();
+                    java.util.regex.Matcher m = desde.matcher(salida);
+                    ips.put(m.find() ? m.group(1) : "");
+                } catch (Exception e) {
+                    ips.put("");
+                }
+            }
+            JSObject resultado = new JSObject();
+            resultado.put("ips", ips);
+            call.resolve(resultado);
+        });
+    }
+
+    private static byte[] leerTodo(java.io.InputStream entrada) throws java.io.IOException {
+        java.io.ByteArrayOutputStream salida = new java.io.ByteArrayOutputStream();
+        byte[] bufer = new byte[1024];
+        int n;
+        while ((n = entrada.read(bufer)) > 0) salida.write(bufer, 0, n);
+        return salida.toByteArray();
+    }
+
     /** Respuesta v1 de Ubiquiti: 0x01 0x00 largo(2) y campos tipo(1) largo(2) valor. */
     private static JSObject leerDescubrimiento(byte[] datos, int largo, String origen) {
         if (largo < 4 || datos[0] != 0x01 || datos[1] != 0x00) return null;
