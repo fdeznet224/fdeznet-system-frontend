@@ -595,7 +595,7 @@ export default function TechAntena() {
                                                     <WifiIcon className="h-6 w-6 shrink-0 text-blue-600" />
                                                     <span className="min-w-0 flex-1">
                                                         <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{d.nombre || d.modelo || 'Antena Ubiquiti'}</span>
-                                                        <span className="block truncate font-mono text-[11px] text-slate-500">{d.ip} · {d.mac}{d.modelo && d.nombre ? ` · ${d.modelo}` : ''}</span>
+                                                        <span className="block truncate font-mono text-[11px] text-slate-500">{d.ip}{d.mac ? ` · ${d.mac}` : ''}{d.modelo && d.nombre ? ` · ${d.modelo}` : ''}</span>
                                                     </span>
                                                     <span className="shrink-0 text-xs font-bold text-blue-600">Abrir</span>
                                                 </button>

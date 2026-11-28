@@ -166,6 +166,14 @@ public class AntenaHttpPlugin extends Plugin {
                 byte[] pregunta = new byte[] {0x01, 0x00, 0x00, 0x00};
                 java.util.List<InetAddress> destinos = new java.util.ArrayList<>();
                 destinos.add(InetAddress.getByName("255.255.255.255"));
+                // Direcciones conocidas, de una en una: el broadcast no cruza el módem del
+                // cliente y la antena instalada (modo router) queda del lado de su WAN.
+                JSArray directas = call.getArray("ips");
+                if (directas != null) {
+                    for (int k = 0; k < directas.length(); k++) {
+                        try { destinos.add(InetAddress.getByName(directas.getString(k))); } catch (Exception ignorado) { }
+                    }
+                }
                 for (java.net.NetworkInterface red : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
                     for (java.net.InterfaceAddress dir : red.getInterfaceAddresses()) {
                         if (dir.getBroadcast() != null) destinos.add(dir.getBroadcast());

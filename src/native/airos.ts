@@ -22,7 +22,7 @@ const AntenaHttp = registerPlugin<{
         campos?: Campo[]; formulario?: Record<string, string>;
     }): Promise<HttpResponse>;
     iniciarPitido(opciones: { url: string; cookie: string }): Promise<void>;
-    descubrir(opciones: { esperaMs?: number }): Promise<{ equipos: EquipoDescubierto[] }>;
+    descubrir(opciones: { esperaMs?: number; ips?: string[] }): Promise<{ equipos: EquipoDescubierto[] }>;
     detenerPitido(): Promise<void>;
 }>('AntenaHttp');
 
@@ -443,12 +443,20 @@ export interface EquipoDescubierto {
 }
 
 /** Equipos Ubiquiti que contestan el descubrimiento (UDP 10001), con la IP que tengan. */
-export async function descubrirAntenas(esperaMs = 2500): Promise<EquipoDescubierto[]> {
+export async function descubrirAntenas(esperaMs = 2500, conocidas: string[] = ['192.168.20.1', IP_DE_FABRICA]): Promise<EquipoDescubierto[]> {
+    let equipos: EquipoDescubierto[] = [];
     try {
-        return (await AntenaHttp.descubrir({ esperaMs })).equipos || [];
+        equipos = (await AntenaHttp.descubrir({ esperaMs, ips: conocidas })).equipos || [];
     } catch {
-        return [];
+        equipos = [];
     }
+    // Si alguna antena tiene apagado el descubrimiento, se prueba su página web.
+    const faltan = conocidas.filter((ip) => !equipos.some((e) => e.ip === ip));
+    const web = await Promise.all(faltan.map(async (ip) => ((await buscarAntena(ip).catch(() => null)) ? ip : null)));
+    for (const ip of web) {
+        if (ip) equipos.push({ ip, mac: '', nombre: ip === IP_DE_FABRICA ? 'Antena de fábrica' : 'Antena del cliente' });
+    }
+    return equipos;
 }
 
 /** Pitido para alinear (nativo: sigue con el celular bloqueado). */
