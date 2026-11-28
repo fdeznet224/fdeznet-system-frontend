@@ -731,7 +731,8 @@ function Alineacion({ estado, sinRespuesta, onCambiar, onTerminar, ocupado, piti
             <div className="rounded-xl bg-slate-50 p-2 text-center dark:bg-slate-800/60">
                 <p className="text-[10px] font-semibold uppercase text-slate-500">Distancia a la torre</p>
                 <p className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                    {estado.distanciaM ? (estado.distanciaM >= 1000 ? `${(estado.distanciaM / 1000).toFixed(2)} km` : `${estado.distanciaM} m`) : '—'}
+                    {estado.distanciaM ? (estado.distanciaM >= 1000 ? `${(estado.distanciaM / 1000).toFixed(2)} km` : `${estado.distanciaM} m`)
+                        : enlazada && estado.distanciaM === 0 ? 'Muy cerca (menos de 150 m)' : '—'}
                 </p>
             </div>
 
