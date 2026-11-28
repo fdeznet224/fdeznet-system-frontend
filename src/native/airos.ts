@@ -224,7 +224,8 @@ export class Antena {
             apMac: texto(wifi.apmac),
             mac: (datos.interfaces || []).find((i) => i.ifname === 'ath0')?.hwaddr,
             potencia: numero(wifi.txpower),
-            enlazada: Boolean(wifi.apmac) && wifi.apmac !== '00:00:00:00:00:00',
+            // Al reconectar airOS deja la MAC del AP con señal 0: eso no es enlace.
+            enlazada: Boolean(wifi.apmac) && wifi.apmac !== '00:00:00:00:00:00' && Number(wifi.signal) < 0,
         };
     }
 
@@ -429,7 +430,7 @@ export type NivelInstalacion = 'excelente' | 'optima' | 'regular' | 'mala';
 export function veredictoInstalacion(e: Pick<EstadoAntena, 'enlazada' | 'senal' | 'ccq' | 'capacidadAirmax' | 'calidadAirmax'>): {
     nivel: NivelInstalacion; texto: string; consejo: string;
 } {
-    if (!e.enlazada || e.senal === null || e.senal === undefined) {
+    if (!e.enlazada || e.senal === null || e.senal === undefined || e.senal >= 0) {
         return { nivel: 'mala', texto: 'Sin enlace', consejo: 'La antena no está conectada al sector.' };
     }
     const orden: NivelInstalacion[] = ['excelente', 'optima', 'regular', 'mala'];
