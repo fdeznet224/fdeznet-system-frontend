@@ -4,7 +4,7 @@ import {
     ArrowLeftIcon, ArrowPathIcon, CheckCircleIcon, EyeIcon, EyeSlashIcon, LockClosedIcon, WifiIcon,
 } from '@heroicons/react/24/outline';
 import {
-    Antena, CLAVE_DE_FABRICA, IP_DE_FABRICA, USUARIO_DE_FABRICA, buscarAntena, calidadSenal, esAppNativa,
+    Antena, CLAVE_DE_FABRICA, IP_DE_FABRICA, USUARIO_DE_FABRICA, buscarAntena, calidadSenal, descubrirAntenas, esAppNativa,
     detenerPitido, guardarSectoresDelSistema, infoDeSector, iniciarPitido, sectoresGuardados,
     SECTOR_CASI_LLENO, SECTOR_SATURADO, veredictoInstalacion, type EstadoAntena, type InfoSector, type PlantillaAntena,
     type PlantillaInstalacion, type Sector,
@@ -252,8 +252,14 @@ export default function TechAntena() {
     const buscarAntenaYEntrar = async () => {
         setOcupado('Buscando la antena');
         setError(null);
-        // La de fábrica responde en 192.168.1.20; la ya probada, en la LAN del módem (192.168.20.1).
-        const opciones = etapa === 'cliente' ? [IP_INSTALADA, ip.trim()] : [ip.trim(), IP_INSTALADA];
+        // Primero el descubrimiento de Ubiquiti (la antena contesta con la IP que
+        // tenga: DHCP del módem, 192.168.1.20 de fábrica o 192.168.20.1 ya probada);
+        // si nada contesta, las IP conocidas.
+        const descubiertas = await descubrirAntenas();
+        const macBuscada = (etapa === 'cliente' ? instalada?.mac : '')?.toUpperCase();
+        descubiertas.sort((a, b) => Number(b.mac?.toUpperCase() === macBuscada) - Number(a.mac?.toUpperCase() === macBuscada));
+        const fijas = etapa === 'cliente' ? [IP_INSTALADA, ip.trim()] : [ip.trim(), IP_INSTALADA];
+        const opciones = [...descubiertas.map((d) => d.ip), ...fijas];
         let encontrada: Antena | null = null;
         for (const candidata of [...new Set(opciones)]) {
             encontrada = await buscarAntena(candidata).catch(() => null);

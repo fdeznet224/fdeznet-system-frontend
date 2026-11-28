@@ -22,6 +22,7 @@ const AntenaHttp = registerPlugin<{
         campos?: Campo[]; formulario?: Record<string, string>;
     }): Promise<HttpResponse>;
     iniciarPitido(opciones: { url: string; cookie: string }): Promise<void>;
+    descubrir(opciones: { esperaMs?: number }): Promise<{ equipos: EquipoDescubierto[] }>;
     detenerPitido(): Promise<void>;
 }>('AntenaHttp');
 
@@ -430,6 +431,24 @@ export function editarConfiguracion(cfg: string, cambios: Record<string, string 
         else lineas.set(clave, valor);
     }
     return [...lineas.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([c, v]) => `${c}=${v}`).join('\n') + '\n';
+}
+
+export interface EquipoDescubierto {
+    ip: string;
+    mac: string;
+    modelo?: string;
+    nombre?: string;
+    firmware?: string;
+    ssid?: string;
+}
+
+/** Equipos Ubiquiti que contestan el descubrimiento (UDP 10001), con la IP que tengan. */
+export async function descubrirAntenas(esperaMs = 2500): Promise<EquipoDescubierto[]> {
+    try {
+        return (await AntenaHttp.descubrir({ esperaMs })).equipos || [];
+    } catch {
+        return [];
+    }
 }
 
 /** Pitido para alinear (nativo: sigue con el celular bloqueado). */

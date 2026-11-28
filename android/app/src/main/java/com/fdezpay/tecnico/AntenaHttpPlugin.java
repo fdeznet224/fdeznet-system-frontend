@@ -141,6 +141,102 @@ public class AntenaHttpPlugin extends Plugin {
         });
     }
 
+    // ------------------------------------------------------------ descubrimiento
+    // Descubrimiento de Ubiquiti (UDP 10001, como "Discovery" de airOS y la app de
+    // Ubiquiti): la antena contesta con su IP, MAC y modelo tenga la IP que tenga
+    // (DHCP del módem, 192.168.1.20 de fábrica o la de su LAN en modo router).
+    @PluginMethod
+    public void descubrir(PluginCall call) {
+        final int espera = call.getInt("esperaMs", 2500);
+        hilos.execute(() -> {
+            android.net.wifi.WifiManager.MulticastLock candado = null;
+            java.net.DatagramSocket socket = null;
+            JSArray encontrados = new JSArray();
+            java.util.Set<String> vistos = new java.util.HashSet<>();
+            try {
+                android.net.wifi.WifiManager wifi = (android.net.wifi.WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wifi != null) {
+                    candado = wifi.createMulticastLock("FdezNet:descubrir");
+                    candado.setReferenceCounted(false);
+                    candado.acquire();
+                }
+                socket = new java.net.DatagramSocket();
+                socket.setBroadcast(true);
+                socket.setSoTimeout(400);
+                byte[] pregunta = new byte[] {0x01, 0x00, 0x00, 0x00};
+                java.util.List<InetAddress> destinos = new java.util.ArrayList<>();
+                destinos.add(InetAddress.getByName("255.255.255.255"));
+                for (java.net.NetworkInterface red : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                    for (java.net.InterfaceAddress dir : red.getInterfaceAddresses()) {
+                        if (dir.getBroadcast() != null) destinos.add(dir.getBroadcast());
+                    }
+                }
+                long fin = System.currentTimeMillis() + espera;
+                long siguienteEnvio = 0;
+                byte[] bufer = new byte[1500];
+                while (System.currentTimeMillis() < fin) {
+                    if (System.currentTimeMillis() >= siguienteEnvio) {
+                        for (InetAddress destino : destinos) {
+                            try { socket.send(new java.net.DatagramPacket(pregunta, pregunta.length, destino, 10001)); } catch (Exception ignorado) { }
+                        }
+                        siguienteEnvio = System.currentTimeMillis() + 800;
+                    }
+                    java.net.DatagramPacket respuesta = new java.net.DatagramPacket(bufer, bufer.length);
+                    try {
+                        socket.receive(respuesta);
+                    } catch (java.net.SocketTimeoutException t) {
+                        continue;
+                    }
+                    JSObject equipo = leerDescubrimiento(respuesta.getData(), respuesta.getLength(), respuesta.getAddress().getHostAddress());
+                    if (equipo != null && vistos.add(equipo.getString("mac", "") + equipo.getString("ip", ""))) encontrados.put(equipo);
+                }
+                JSObject resultado = new JSObject();
+                resultado.put("equipos", encontrados);
+                call.resolve(resultado);
+            } catch (Exception e) {
+                call.reject(e.getClass().getSimpleName() + ": " + e.getMessage());
+            } finally {
+                if (socket != null) socket.close();
+                if (candado != null && candado.isHeld()) candado.release();
+            }
+        });
+    }
+
+    /** Respuesta v1 de Ubiquiti: 0x01 0x00 largo(2) y campos tipo(1) largo(2) valor. */
+    private static JSObject leerDescubrimiento(byte[] datos, int largo, String origen) {
+        if (largo < 4 || datos[0] != 0x01 || datos[1] != 0x00) return null;
+        JSObject equipo = new JSObject();
+        equipo.put("ip", origen);
+        String ipPreferida = null;
+        int i = 4;
+        while (i + 3 <= largo) {
+            int tipo = datos[i] & 0xff;
+            int n = ((datos[i + 1] & 0xff) << 8) | (datos[i + 2] & 0xff);
+            int ini = i + 3;
+            if (ini + n > largo) break;
+            if ((tipo == 0x01 || tipo == 0x02) && n >= 6) {
+                equipo.put("mac", String.format("%02X:%02X:%02X:%02X:%02X:%02X", datos[ini] & 0xff, datos[ini + 1] & 0xff,
+                    datos[ini + 2] & 0xff, datos[ini + 3] & 0xff, datos[ini + 4] & 0xff, datos[ini + 5] & 0xff));
+                if (tipo == 0x02 && n >= 10) {
+                    String ip = (datos[ini + 6] & 0xff) + "." + (datos[ini + 7] & 0xff) + "." + (datos[ini + 8] & 0xff) + "." + (datos[ini + 9] & 0xff);
+                    // Se prefiere una IP real a la 169.254 (auto IP).
+                    if (!ip.startsWith("169.254.") && (ipPreferida == null || ip.equals(origen))) ipPreferida = ip;
+                }
+            } else if (tipo == 0x03) {
+                equipo.put("firmware", new String(datos, ini, n, StandardCharsets.UTF_8));
+            } else if (tipo == 0x0B) {
+                equipo.put("nombre", new String(datos, ini, n, StandardCharsets.UTF_8));
+            } else if (tipo == 0x0C || tipo == 0x14) {
+                equipo.put("modelo", new String(datos, ini, n, StandardCharsets.UTF_8));
+            } else if (tipo == 0x0D) {
+                equipo.put("ssid", new String(datos, ini, n, StandardCharsets.UTF_8));
+            }
+            i = ini + n;
+        }
+        if (ipPreferida != null && !origen.equals(ipPreferida) && origen.startsWith("169.254.")) equipo.put("ip", ipPreferida);
+        return equipo.has("mac") ? equipo : null;
+    }
+
     // ------------------------------------------------------------ pitido
     // Para alinear con las dos manos: lee la señal de la antena y pita más
     // rápido y más agudo mientras mejor sea. Corre aquí (no en la página) para
