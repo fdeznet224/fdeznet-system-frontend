@@ -84,6 +84,8 @@ export default function TechAntena() {
     const automatico = params.get('auto') === '1';
     const [instalada, setInstalada] = useState<AntenaInstalada | null>(() => leerJson<AntenaInstalada>(CLAVE_ANTENA_INSTALADA));
     const [instalacion, setInstalacion] = useState<PlantillaInstalacion | null>(() => leerJson<PlantillaInstalacion>(CLAVE_PLANTILLA_INSTALACION));
+    const instalacionRef = useRef(instalacion);
+    useEffect(() => { instalacionRef.current = instalacion; }, [instalacion]);
     const [orden, setOrden] = useState<DatosOrden | null>(() => (ordenId ? leerJson<DatosOrden>(claveOrden(ordenId)) : null));
     const [ordenError, setOrdenError] = useState<string | null>(null);
     // Orden ya activada y antena ya probada: toca ponerle los datos del cliente.
@@ -314,15 +316,50 @@ export default function TechAntena() {
 
     // Lectura continua: en Alinear son los datos en vivo; en los demás pasos,
     // el indicador de si la antena responde (en línea / reconectando).
+    // Tras aplicar la configuración de instalación o del cliente la antena pasa a
+    // modo router y cambia de dirección (192.168.20.1 por el lado del módem): si
+    // deja de contestar, se busca ahí y se vuelve a entrar sola.
+    const reconectando = useRef(false);
+    const fallosSeguidos = useRef(0);
+    const reconectar = useCallback(async () => {
+        if (reconectando.current) return false;
+        reconectando.current = true;
+        try {
+            const nueva = await buscarAntena(IP_INSTALADA).catch(() => null);
+            if (!nueva) return false;
+            const acceso = instalacionRef.current?.acceso;
+            for (const [u, c] of [...(acceso ? [[acceso.usuario, acceso.clave]] : []), [USUARIO_DE_FABRICA, CLAVE_DE_FABRICA]]) {
+                try {
+                    await nueva.entrar(u, c);
+                    antena.current = nueva;
+                    return true;
+                } catch {
+                    /* siguiente usuario */
+                }
+            }
+            return false;
+        } finally {
+            reconectando.current = false;
+        }
+    }, []);
     const leer = useCallback(async () => {
         if (!antena.current || aplicando.current) return;
         try {
             setEstado(await antena.current.estado());
             setFallos(0);
         } catch {
-            setFallos((f) => f + 1);
+            fallosSeguidos.current += 1;
+            setFallos(fallosSeguidos.current);
+            // Después de 2 lecturas fallidas: buscarla en 192.168.20.1 y entrar de nuevo
+            // (cambió de dirección o se perdió la sesión al reiniciar sus servicios).
+            if (fallosSeguidos.current >= 2 && await reconectar()) {
+                fallosSeguidos.current = 0;
+                setFallos(0);
+            }
+            return;
         }
-    }, []);
+        fallosSeguidos.current = 0;
+    }, [reconectar]);
     useEffect(() => {
         if (paso === 'conectar' || paso === 'lista' || paso === 'terminada') return;
         const id = window.setInterval(() => void leer(), paso === 'alinear' ? LECTURA_MS : 4000);
