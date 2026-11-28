@@ -659,9 +659,16 @@ export default function TechAntena() {
             {paso === 'terminada' && (
                 <div className={`${TARJETA} flex flex-col items-center gap-3 p-6 text-center`}>
                     <CheckCircleIcon className="h-12 w-12 text-emerald-500" />
-                    <p className="text-lg font-bold text-slate-900 dark:text-white">Instalación terminada</p>
+                    <p className="text-lg font-bold text-slate-900 dark:text-white">Antena del cliente lista</p>
                     <p className="text-sm text-slate-600 dark:text-slate-300">{registro || 'Antena con los datos del cliente.'}</p>
-                    <button type="button" onClick={() => navigate('/tech/dashboard')} className={BOTON_EXITO}>Volver al inicio</button>
+                    {ordenId ? (
+                        <>
+                            <p className="text-xs text-slate-500">Falta cerrar la activación: explicar el cobro al cliente y elegir cómo paga el prorrateo.</p>
+                            <button type="button" onClick={() => navigate(`/tech/activar/${ordenId}`)} className={BOTON_EXITO}>Terminar activación (cobro y prorrateo)</button>
+                        </>
+                    ) : (
+                        <button type="button" onClick={() => navigate('/tech/dashboard')} className={BOTON_EXITO}>Volver al inicio</button>
+                    )}
                 </div>
             )}
         </div>
