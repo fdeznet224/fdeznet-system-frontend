@@ -220,7 +220,18 @@ export default function TechAntena() {
         }
     };
 
+    const buscando = useRef(false);
     const buscar = async () => {
+        if (buscando.current) return;
+        buscando.current = true;
+        try {
+            await buscarAntenaYEntrar();
+        } finally {
+            buscando.current = false;
+        }
+    };
+
+    const buscarAntenaYEntrar = async () => {
         setOcupado('Buscando la antena…');
         setError(null);
         // La de fábrica responde en 192.168.1.20; la ya probada, en la LAN del módem (192.168.20.1).
@@ -240,7 +251,10 @@ export default function TechAntena() {
         antena.current = encontrada;
         const acceso = instalacion?.acceso;
         // Primero con el usuario de la empresa (antena ya nuestra); si no, la de fábrica.
-        if (acceso && await entrar(acceso.usuario, acceso.clave, false)) return;
+        if (acceso && await entrar(acceso.usuario, acceso.clave, false)) {
+            await seguirDespuesDeEntrar();
+            return;
+        }
         if (await entrar(USUARIO_DE_FABRICA, CLAVE_DE_FABRICA, false)) {
             if (acceso) {
                 // De fábrica: se le pone el usuario de la empresa antes de configurar nada.
