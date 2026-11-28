@@ -739,6 +739,9 @@ export default function TechAntena() {
                                     : 'Esperando el PPPoE de instalación de esta antena…'} />
                                 {!sesionInstalacion && <p className="mt-1 text-[11px] text-slate-500">Se revisa cada 5 s; necesita internet (llega por la misma antena).</p>}
                             </div>
+                            {sesionInstalacion && antena.current && (
+                                <RevisionAntena key={antena.current.base} antena={antena.current} compacta />
+                            )}
                             <button type="button" onClick={guardarInstalada} disabled={!sesionInstalacion} className={BOTON_EXITO}>Antena funcionando: seguir</button>
                             <button type="button" onClick={guardarInstalada} className="text-xs font-semibold text-slate-500">Seguir sin confirmar</button>
                         </>
@@ -788,6 +791,9 @@ export default function TechAntena() {
                                 <Comprobacion ok={Boolean(conexion?.pppoe.conectado)} texto={conexion?.pppoe.conectado ? `PPPoE del cliente conectado (${conexion.pppoe.ip})` : 'Esperando el PPPoE del cliente…'} />
                                 <Comprobacion ok={Boolean(conexion?.antena?.responde)} texto={conexion?.antena?.responde ? `La antena responde en ${conexion.ip_antena}` : 'Esperando que la antena responda en su IP…'} />
                             </div>
+                            {conexion?.pppoe.conectado && antena.current && (
+                                <RevisionAntena key={antena.current.base} antena={antena.current} compacta />
+                            )}
                             <button type="button" onClick={() => void terminar()} disabled={!conexion?.pppoe.conectado} className={BOTON_EXITO}>Terminar instalación</button>
                             <button type="button" onClick={() => void terminar()} className="text-xs font-semibold text-slate-500">Terminar sin confirmar</button>
                         </>

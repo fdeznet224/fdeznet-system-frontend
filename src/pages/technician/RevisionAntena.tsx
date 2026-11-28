@@ -114,10 +114,12 @@ function Fila({ nombre, valor, tono }: { nombre: string; valor: React.ReactNode;
 }
 
 /** Revisión de una antena ya instalada: fallas, cable LAN, enlace, servicio y tráfico. */
-export default function RevisionAntena({ antena, onAlinear, onReconfigurar }: {
+export default function RevisionAntena({ antena, onAlinear, onReconfigurar, compacta = false }: {
     antena: Antena;
-    onAlinear: () => void;
-    onReconfigurar: () => void;
+    onAlinear?: () => void;
+    onReconfigurar?: () => void;
+    /** Dentro de la instalación: sin encabezado del equipo. */
+    compacta?: boolean;
 }) {
     const [d, setD] = useState<Diagnostico | null>(null);
     const [sinRespuesta, setSinRespuesta] = useState(false);
@@ -169,7 +171,8 @@ export default function RevisionAntena({ antena, onAlinear, onReconfigurar }: {
 
     return (
         <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
+            {compacta && <p className="text-sm font-bold text-slate-900 dark:text-white">Revisión del equipo</p>}
+            {!compacta && <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                     <p className="truncate text-lg font-bold text-slate-900 dark:text-white">{d.nombre || 'Antena'}</p>
                     <p className="truncate text-xs text-slate-500">{d.modelo} · {d.mac}</p>
@@ -178,7 +181,7 @@ export default function RevisionAntena({ antena, onAlinear, onReconfigurar }: {
                 <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${sinRespuesta ? PILDORA.ambar : PILDORA.verde}`}>
                     {sinRespuesta ? 'Reconectando…' : '● En vivo'}
                 </span>
-            </div>
+            </div>}
 
             {problemas.length === 0 ? (
                 <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 p-4 dark:bg-emerald-500/10">
@@ -230,7 +233,7 @@ export default function RevisionAntena({ antena, onAlinear, onReconfigurar }: {
                             <Fila nombre="Potencia" valor={`${d.potencia ?? '—'} dBm`} />
                             <Fila nombre="Enlazada desde hace" valor={tiempo(d.enlaceSeg)} />
                         </div>
-                        <button type="button" onClick={onAlinear} className={`${BOTON_SECUNDARIO} mt-3 w-full`}>Alinear antena</button>
+                        {onAlinear && <button type="button" onClick={onAlinear} className={`${BOTON_SECUNDARIO} mt-3 w-full`}>Alinear antena</button>}
                     </>
                 ) : (
                     <p className="text-sm text-rose-600">Sin enlace al sector.</p>
@@ -264,7 +267,7 @@ export default function RevisionAntena({ antena, onAlinear, onReconfigurar }: {
                 </div>
             </Tarjeta>
 
-            <button type="button" onClick={onReconfigurar} className="text-xs font-semibold text-slate-500">Configurar desde cero (otro sector)</button>
+            {onReconfigurar && <button type="button" onClick={onReconfigurar} className="text-xs font-semibold text-slate-500">Configurar desde cero (otro sector)</button>}
         </div>
     );
 }
