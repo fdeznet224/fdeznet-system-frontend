@@ -322,7 +322,9 @@ export class Antena {
      * Enlaza la antena (estación WDS) al sector elegido, fijada a su MAC.
      * WPA/WPA2 personal va por wpa_supplicant, como en las antenas de clientes.
      */
-    async conectarSector(sector: Sector, claveWifi?: string, radio: { pais?: string; potencia?: number } = {}): Promise<void> {
+    async conectarSector(
+        sector: Sector, claveWifi?: string, radio: { pais?: string; potencia?: number; ieee?: string; anchoCanal?: number } = {},
+    ): Promise<void> {
         const abierto = !sector.seguridad || sector.seguridad === 'none';
         if (!abierto && (!claveWifi || claveWifi.length < 8)) throw new Error('Falta la clave WiFi del sector (mínimo 8 caracteres)');
         const pais = radio.pais || '511';
@@ -334,7 +336,20 @@ export class Antena {
             'radio.1.countrycode': pais,
             'radio.countrylicense': '0',
             'radio.1.txpower': String(radio.potencia ?? 5),
-            'radio.1.mode': 'Managed',
+            // Igual que el formulario Wireless de airOS (grabado el 27 nov con la
+            // antena que sí enlazó): 11n HT40 a 40 MHz como los sectores; con el
+            // modo "auto" de fábrica se quedaba en 20 MHz y el saludo WPA2 fallaba.
+            'radio.1.mode': 'managed',
+            'radio.1.ieee_mode': radio.ieee || '11naht40',
+            'radio.1.chanbw': String(radio.anchoCanal ?? 40),
+            'radio.1.rate.auto': 'enabled',
+            'radio.1.rate.mcs': '7',
+            'radio.1.mcastrate': '0',
+            'radio.rate_module': 'atheros',
+            'wireless.1.authmode': '1',
+            'wireless.1.scan_list.status': 'disabled',
+            'wireless.1.scan_list.channels': '',
+            'wireless.hideindoor.status': 'disabled',
             'wireless.1.ssid': sector.ssid,
             'wireless.1.ap': sector.mac,
             'wireless.1.wds.status': 'enabled',
@@ -351,7 +366,7 @@ export class Antena {
                 'wpasupplicant.device.1.profile': 'WPA-PSK',
                 'wpasupplicant.profile.1.name': 'WPA-PSK',
                 'wpasupplicant.profile.1.network.1.ssid': sector.ssid,
-                'wpasupplicant.profile.1.network.1.bssid': '',
+                'wpasupplicant.profile.1.network.1.bssid': sector.mac,
                 'wpasupplicant.profile.1.network.1.psk': claveWifi as string,
                 'wpasupplicant.profile.1.network.1.key_mgmt.1.name': 'WPA-PSK',
                 'wpasupplicant.profile.1.network.1.pairwise.1.name': 'CCMP',
