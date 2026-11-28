@@ -68,6 +68,8 @@ export default function TechAntena() {
     const navigate = useNavigate();
     const [params] = useSearchParams();
     const ordenId = params.get('orden');
+    // Recién activada la orden: entrar y poner los datos del cliente sin que el técnico toque nada.
+    const automatico = params.get('auto') === '1';
     const [instalada, setInstalada] = useState<AntenaInstalada | null>(() => leerJson<AntenaInstalada>(CLAVE_ANTENA_INSTALADA));
     const [instalacion, setInstalacion] = useState<PlantillaInstalacion | null>(() => leerJson<PlantillaInstalacion>(CLAVE_PLANTILLA_INSTALACION));
     const [orden, setOrden] = useState<DatosOrden | null>(() => (ordenId ? leerJson<DatosOrden>(claveOrden(ordenId)) : null));
@@ -398,6 +400,22 @@ export default function TechAntena() {
         localStorage.removeItem(CLAVE_ANTENA_INSTALADA);
         setPaso('terminada');
     };
+
+    // Automático: buscar la antena y, ya dentro, aplicar los datos del cliente.
+    const arrancado = useRef(false);
+    useEffect(() => {
+        if (!automatico || etapa !== 'cliente' || arrancado.current) return;
+        arrancado.current = true;
+        void buscar();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [automatico, etapa]);
+    const aplicadoSolo = useRef(false);
+    useEffect(() => {
+        if (!automatico || paso !== 'configurar' || aplicada || aplicadoSolo.current || !orden) return;
+        aplicadoSolo.current = true;
+        void aplicarCliente();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [automatico, paso, aplicada, orden]);
 
     const instalarOtra = () => {
         localStorage.removeItem(CLAVE_ANTENA_INSTALADA);

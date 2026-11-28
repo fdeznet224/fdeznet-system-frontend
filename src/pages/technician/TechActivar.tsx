@@ -345,6 +345,10 @@ export default function TechActivar() {
             if (ordenId) await guardarActivacion(ordenId, data).catch(() => undefined);
             guardarAntenaDeOrden(data);
             setResultado(data);
+            // Antena ya probada en este celular: se le ponen los datos del cliente solos.
+            if (data.tipo_conexion === 'radio' && data.antena?.plantilla && data.orden_id && esAppNativa() && antenaProbada()) {
+                navigate(`/tech/antena?orden=${data.orden_id}&auto=1`);
+            }
         } catch (error) {
             toast.error(apiErrorMessage(error, 'No se pudo activar'), { duration: 8000 });
             // Si el cliente quedó creado pero el MikroTik falló, el reintento lo reutiliza.
