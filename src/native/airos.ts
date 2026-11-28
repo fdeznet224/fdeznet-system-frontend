@@ -216,7 +216,8 @@ export class Antena {
             ssid: texto(wifi.essid),
             senal: numero(wifi.signal),
             ruido: numero(wifi.noisef),
-            ccq: numero(wifi.ccq),
+            // airOS 6 da el CCQ en décimas (994 = 99.4 %).
+            ccq: ((v) => (v === null ? null : v > 100 ? Math.round(v / 10) : v))(numero(wifi.ccq)),
             calidadAirmax: numero(wifi.polling?.quality),
             capacidadAirmax: numero(wifi.polling?.capacity),
             txMbps: numero(wifi.txrate),
