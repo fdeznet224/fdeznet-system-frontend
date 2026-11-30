@@ -7,6 +7,7 @@ import {
 } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import ActualizacionApp from '@/components/ActualizacionApp';
 import { ThemeProvider, createTheme } from '@mui/material/styles'; // 👈 INYECTORES DE MATERIAL UI
 import 'leaflet/dist/leaflet.css';
 
@@ -176,6 +177,7 @@ function App() {
           />
           
           <AppErrorBoundary>
+          <ActualizacionApp />
           <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* 🔥 RUTA RAÍZ - Ahora muestra la Landing Page 🔥 */}
