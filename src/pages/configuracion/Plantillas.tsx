@@ -65,6 +65,8 @@ export default function Plantillas() {
 
     // Colección visual para el pie de página
     const diccionario = [
+        { tag: '{periodo}', desc: 'Mes de la factura en letra (ej: diciembre)' }, { tag: '{fecha_limite}', desc: 'Fecha límite en letra (ej: 11 de diciembre)' },
+        { tag: '{dias_descontados}', desc: 'Días sin servicio no cobrados (sale solo si hay)' },
         { tag: '{nombre}', desc: 'Nombre del cliente' }, { tag: '{contrato}', desc: 'Número de contrato' },
         { tag: '{plan}', desc: 'Paquete de Fibra' }, { tag: '{velocidad}', desc: 'Ej: 50 Megas' },
         { tag: '{precio}', desc: 'Mensualidad' }, { tag: '{dia_corte}', desc: 'Día de Factura' },
