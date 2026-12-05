@@ -6,10 +6,10 @@ import { apiErrorMessage } from '@/utils/apiError';
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, TARJETA, TITULO_SECCION } from './estilo';
 
 /**
- * Antena de un cliente de radio ya instalado (en puente, el Mercusys hace el
+ * Antena de un cliente de radio ya instalado (en puente, el router del cliente hace el
  * PPPoE) → modo router como las instalaciones nuevas. El servidor entra a la
  * antena por la VPN, guarda cómo estaba y aplica la plantilla sin tocar el
- * enlace con el sector; aquí el técnico solo cambia el Mercusys a IP dinámica.
+ * enlace con el sector; aquí el técnico solo cambia el router (Mercusys, TP-Link…) a IP dinámica.
  */
 
 interface Revision {
@@ -87,7 +87,7 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
         setError(null);
         try {
             await client.post(`${base}/regresar`, null, { timeout: 90000 });
-            toast.success('Antena regresada a como estaba. Vuelve a poner el Mercusys en PPPoE.');
+            toast.success('Antena regresada a como estaba. Vuelve a poner el router del cliente en PPPoE (y su VLAN si la tenía).');
             setRevision(null);
             setPaso('inicio');
         } catch (e) {
@@ -158,11 +158,13 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                                 El cliente se queda sin internet un par de minutos.
                             </p>
                             <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                                <p className="font-bold">1. Primero el Mercusys</p>
-                                <p className="mt-0.5">Avanzado → Red → IPTV/VLAN: quita <b>Habilitar</b> (VLAN 10). Internet → Tipo de conexión: <b>IP dinámica</b> → Guardar.
-                                    Se reinicia y se desconecta: es normal. Desde lejos hazlo antes de la antena; si no, ya no podrás entrar al Mercusys.</p>
+                                <p className="font-bold">1. Primero el router del cliente (Mercusys, TP-Link u otro)</p>
+                                <p className="mt-0.5">Si tiene VLAN en Internet (IPTV/VLAN o VLAN ID 10), <b>quítala</b>. En Internet / WAN pon el tipo de conexión en <b>IP dinámica</b> (DHCP) → Guardar.
+                                    En Mercusys está en Avanzado → Red → IPTV/VLAN; en TP-Link suele estar en Red → IPTV/VLAN o en Internet.</p>
+                                <p className="mt-1">Activa también la <b>administración remota en el puerto 8080</b> para poder abrirlo desde la app.
+                                    Se reinicia y se desconecta: es normal. Desde lejos hazlo antes de la antena; si no, ya no podrás entrar al router.</p>
                                 {revision.modem?.url && (
-                                    <a href={revision.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' mt-2 h-10 w-full'}>Abrir el Mercusys</a>
+                                    <a href={revision.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' mt-2 h-10 w-full'}>Abrir el router</a>
                                 )}
                                 <p className="mt-2 font-bold">2. Después la antena</p>
                             </div>
@@ -180,7 +182,7 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
 
                 {paso === 'confirmar' && (
                     <>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">¿Ya quitaste la VLAN y pusiste IP dinámica en el Mercusys? (o estás en casa del cliente)</p>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">¿Ya quitaste la VLAN y pusiste IP dinámica en el router del cliente? (o estás en su casa)</p>
                         <div className="grid grid-cols-2 gap-2">
                             <button type="button" onClick={() => setPaso('revisada')} className={BOTON_SECUNDARIO + ' h-11'}>Cancelar</button>
                             <button type="button" onClick={() => void pasar()} className={BOTON_PRIMARIO}>Sí, aplicar</button>
@@ -198,17 +200,17 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                     <>
                         {paso !== 'listo' && (
                             <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                                <p className="flex items-center gap-1.5 font-bold"><WifiIcon className="h-4 w-4" /> El Mercusys debe estar en IP dinámica y sin VLAN</p>
+                                <p className="flex items-center gap-1.5 font-bold"><WifiIcon className="h-4 w-4" /> El router del cliente debe estar en IP dinámica y sin VLAN</p>
                                 <p className="mt-1">Si sigue en PPPoE o con IPTV/VLAN, cámbialo (en casa del cliente, desde su WiFi). El WiFi no se toca.</p>
                             </div>
                         )}
                         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
                             <Punto ok={Boolean(estado?.pppoe.por_antena)} texto="La antena conectó el PPPoE"
-                                detalle={estado?.pppoe.por_antena ? estado.pppoe.ip : estado?.pppoe.activo ? 'Todavía conectado desde el Mercusys' : 'Esperando…'} />
+                                detalle={estado?.pppoe.por_antena ? estado.pppoe.ip : estado?.pppoe.activo ? 'Todavía conectado desde el router del cliente' : 'Esperando…'} />
                             <Punto ok={Boolean(estado?.antena.responde)} texto="Antena en su IP de administración" detalle={ipAntena} />
-                            <Punto ok={Boolean(estado?.modem.responde)} texto="Acceso remoto al Mercusys"
+                            <Punto ok={Boolean(estado?.modem.responde)} texto="Acceso remoto al router (8080)"
                                 detalle={estado?.modem.responde ? estado.modem.url
-                                    : estado?.pppoe.por_antena && estado.pppoe.ip ? `El servidor no lo ve; prueba http://${estado.pppoe.ip}:8080` : 'Cuando el Mercusys tome IP dinámica'} />
+                                    : estado?.pppoe.por_antena && estado.pppoe.ip ? `El servidor no lo ve; prueba http://${estado.pppoe.ip}:8080` : 'Cuando el router tome IP dinámica'} />
                         </ul>
                         {paso === 'listo' && (
                             <p className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
@@ -216,7 +218,7 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                             </p>
                         )}
                         {estado?.modem.responde && estado.modem.url && (
-                            <a href={estado.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' h-11 w-full'}>Abrir el Mercusys</a>
+                            <a href={estado.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' h-11 w-full'}>Abrir el router</a>
                         )}
                         {paso !== 'listo' && (
                             <button type="button" onClick={() => void regresar()} disabled={ocupado} className={BOTON_SECUNDARIO + ' h-11 w-full text-rose-700 dark:text-rose-300'}>
