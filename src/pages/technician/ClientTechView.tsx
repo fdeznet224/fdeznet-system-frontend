@@ -11,6 +11,7 @@ import { rutaEnMaps } from '@/utils/mapas';
 import { apiErrorMessage } from '@/utils/apiError';
 import { BOTON_EXITO, BOTON_PRIMARIO, BOTON_SECUNDARIO, TARJETA, TITULO_SECCION } from './estilo';
 import CobrarQrCodi from './CobrarQrCodi';
+import AntenaModoRouter from './AntenaModoRouter';
 
 interface TechData {
     id: number;
@@ -48,6 +49,8 @@ interface TechData {
     identificador_onu: string;
     olt_nombre: string;
     potencia_optica?: string;
+    tipo_conexion?: string | null;
+    ip_antena?: string | null;
 }
 
 interface ChatMessage {
@@ -403,6 +406,9 @@ export default function ClientTechView() {
                         </button>
                     )}
                 </section>
+
+                {/* ANTENA (radio): pasar a modo router */}
+                {data.tipo_conexion === 'radio' && data.ip_antena && <AntenaModoRouter clienteId={data.id} ipAntena={data.ip_antena} />}
 
                 {/* CONEXIÓN EN EL MIKROTIK */}
                 <div className="flex items-center justify-between pt-2">

@@ -6,6 +6,7 @@ import {
     type ReactNode,
 } from 'react';
 import { abrirAntena, abrirEquipo } from '@/utils/accesoRemoto';
+import AntenaModoRouter from '@/pages/technician/AntenaModoRouter';
 import { Dialog, Transition } from '@headlessui/react';
 import client from '@/api/axios';
 import { toast } from 'react-hot-toast';
@@ -734,6 +735,11 @@ export default function ClientDetailModal({ isOpen, onClose, cliente: clienteIni
                                             : <DetailTile label="ONU serial" value={cliente?.onu_asignada?.identificador || 'Sin equipo'} copy />}
                                         <DetailTile label="Dirección" value={cliente?.direccion || 'N/A'} />
                                     </div>
+                                    {cliente.tipo_conexion === 'radio' && cliente.ip_antena && (
+                                        <div className="mt-3">
+                                            <AntenaModoRouter clienteId={cliente.id} ipAntena={cliente.ip_antena} />
+                                        </div>
+                                    )}
                                 </SectionCard>
                             )}
 
