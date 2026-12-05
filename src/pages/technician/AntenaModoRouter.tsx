@@ -159,8 +159,8 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                             </p>
                             <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
                                 <p className="font-bold">1. Primero el Mercusys</p>
-                                <p className="mt-0.5">Internet → Tipo de conexión: <b>IP dinámica</b> → Guardar. Se desconecta: es normal.
-                                    Desde lejos hazlo antes de la antena; si no, ya no podrás entrar al Mercusys.</p>
+                                <p className="mt-0.5">Avanzado → Red → IPTV/VLAN: quita <b>Habilitar</b> (VLAN 10). Internet → Tipo de conexión: <b>IP dinámica</b> → Guardar.
+                                    Se reinicia y se desconecta: es normal. Desde lejos hazlo antes de la antena; si no, ya no podrás entrar al Mercusys.</p>
                                 {revision.modem?.url && (
                                     <a href={revision.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' mt-2 h-10 w-full'}>Abrir el Mercusys</a>
                                 )}
@@ -180,7 +180,7 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
 
                 {paso === 'confirmar' && (
                     <>
-                        <p className="text-sm font-semibold text-slate-900 dark:text-white">¿Ya cambiaste el Mercusys a IP dinámica? (o estás en casa del cliente)</p>
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">¿Ya quitaste la VLAN y pusiste IP dinámica en el Mercusys? (o estás en casa del cliente)</p>
                         <div className="grid grid-cols-2 gap-2">
                             <button type="button" onClick={() => setPaso('revisada')} className={BOTON_SECUNDARIO + ' h-11'}>Cancelar</button>
                             <button type="button" onClick={() => void pasar()} className={BOTON_PRIMARIO}>Sí, aplicar</button>
@@ -198,8 +198,8 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                     <>
                         {paso !== 'listo' && (
                             <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-                                <p className="flex items-center gap-1.5 font-bold"><WifiIcon className="h-4 w-4" /> El Mercusys debe estar en IP dinámica</p>
-                                <p className="mt-1">Si sigue en PPPoE, cámbialo (en casa del cliente, desde su WiFi). El WiFi no se toca.</p>
+                                <p className="flex items-center gap-1.5 font-bold"><WifiIcon className="h-4 w-4" /> El Mercusys debe estar en IP dinámica y sin VLAN</p>
+                                <p className="mt-1">Si sigue en PPPoE o con IPTV/VLAN, cámbialo (en casa del cliente, desde su WiFi). El WiFi no se toca.</p>
                             </div>
                         )}
                         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
