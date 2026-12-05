@@ -102,7 +102,7 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
             if (!vivo.current) return;
             setEstado(r.data.data);
             const e = r.data.data;
-            if (e.pppoe.por_antena && e.antena.responde && e.modem.responde) setPaso('listo');
+            if (e.pppoe.por_antena && e.antena.responde) setPaso('listo');
         } catch {
             /* el celular puede estar sin internet un momento: se vuelve a intentar */
         }
@@ -207,14 +207,15 @@ export default function AntenaModoRouter({ clienteId, ipAntena }: { clienteId: n
                                 detalle={estado?.pppoe.por_antena ? estado.pppoe.ip : estado?.pppoe.activo ? 'Todavía conectado desde el Mercusys' : 'Esperando…'} />
                             <Punto ok={Boolean(estado?.antena.responde)} texto="Antena en su IP de administración" detalle={ipAntena} />
                             <Punto ok={Boolean(estado?.modem.responde)} texto="Acceso remoto al Mercusys"
-                                detalle={estado?.modem.responde ? estado.modem.url : 'Cuando el Mercusys tome IP dinámica'} />
+                                detalle={estado?.modem.responde ? estado.modem.url
+                                    : estado?.pppoe.por_antena && estado.pppoe.ip ? `El servidor no lo ve; prueba http://${estado.pppoe.ip}:8080` : 'Cuando el Mercusys tome IP dinámica'} />
                         </ul>
                         {paso === 'listo' && (
                             <p className="rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
                                 Listo: la antena quedó en modo router.
                             </p>
                         )}
-                        {estado?.modem.url && (
+                        {estado?.modem.responde && estado.modem.url && (
                             <a href={estado.modem.url} target="_blank" rel="noreferrer" className={BOTON_SECUNDARIO + ' h-11 w-full'}>Abrir el Mercusys</a>
                         )}
                         {paso !== 'listo' && (
